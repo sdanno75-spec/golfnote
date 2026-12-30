@@ -1,5 +1,5 @@
 // 画面と入力の担当
-const APP_VERSION = '1.9.0'; // アプリの名前を変えるときは index.html と manifest.json も直す
+const APP_VERSION = '1.10.0'; // アプリの名前を変えるときは index.html と manifest.json も直す
 const APP_NAME = 'The 19th';
 {
 const MASTER = ['1W','3W','4W','5W','7W','9W','2U','3U','4U','5U','6U','4I','5I','6I','7I','8I','9I','PW','UW','SW','48°','50°','52°','54°','56°','58°','60°'];
@@ -24,7 +24,7 @@ const TIPS = {
   practice: ['優先順位の決め方', 'そのミスで何打くらい失ったかを見積もり、多い順に並べています。', '「まだ参考程度」は、数が少なく、たまたまの可能性があるものです。'],
   details: ['くわしい数字', ['番手選び', 'グッドショットだけで、設定キャリーが残り距離に足りていたかを比べる'], ['ミス', 'グッド以外の打と、OB・池'], '割合の右の数字は「当てはまった数／全体の数」です。'],
   sand: ['バンカーの入れ方', ['出なかった', '押すと1打と数え、同じ距離とクラブで次の打を用意します。出るまで、1打につき1回押すだけです'], ['ナイスアウト', 'うまく出た打。グッドショットとして数えます'], ['ショート・オーバーなど', '出たけれど、思った所に行かなかった打'], '打ち直しでクラブを替えたときは、下の「クラブ変更」を押します。'],
-  ask: ['AIに相談する', '集計を文章にまとめて、ClaudeやChatGPTなどのAIアプリに渡します。このアプリが勝手に送ることはありません。', '渡るのは、日付、スコア、集計、クラブの距離です。名前とコース名は入りません。', '「AIアプリに渡す」で行き先に出てこないときは、「コピーする」を押して、AIアプリに貼り付けてください。', 'AIの答えは、まちがうことがあります。試すかどうかは、自分の感覚と合わせて決めてください。'],
+  ask: ['AIに相談する', '「AIに聞く」を押すと、集計を文章にまとめてGoogleのAI「Gemini」に送り、答えをこの画面に出します。押したときだけ送ります。', '渡るのは、日付、スコア、集計、クラブの距離です。名前とコース名は入りません。', 'ClaudeやChatGPTに聞きたいときは、「渡す文章・ほかのAIアプリ」から渡せます。', '最後のやりとりは、圏外でも読み返せます。', 'AIの答えは、まちがうことがあります。試すかどうかは、自分の感覚と合わせて決めてください。'],
   res: ['当たりの入れ方', 'アライメント（構えの向き）のズレとOB・池は、当たりより先に押します。', '当たりを押すと、次へ進みます。'],
   sum: ['記録の直し方', '打を押すと、その打を直せます。'],
   edit: ['コースの入れ方', 'スコアカードの数字を入れます。パーは押すと 3・4・5 と変わります。', '入れるたびに保存されます。'],
@@ -51,11 +51,24 @@ let ana = { scope: '最新' }, ed = null, own = {}, courseSel = null, newBrain =
 
 let ask = { kind: '練習メニュー', free: '' }; // AI への相談
 const askText = () => { const all = pool(); return Consult.text({ rounds: ana.scope === '最新' ? all.slice(-1) : all, carry: set.carry, hand: set.hand, brain: ana.res, kind: ask.kind, free: ask.free, demo: !!demo }); };
-async function copyAsk() {
-  const t = askText();
+const copyAsk = () => copyText(askText(), 'コピーしました。Claude や ChatGPT を開いて、貼り付けてください。');
+async function copyText(t, done) {
   try { await navigator.clipboard.writeText(t); }
-  catch { const x = document.createElement('textarea'); x.value = t; x.style.cssText = 'position:fixed;top:0;opacity:0'; document.body.append(x); x.select(); const ok = document.execCommand('copy'); x.remove(); if (!ok) return toast('コピーできませんでした。下の「渡す文章を見る」を開き、長押しでコピーしてください。', 6000); }
-  toast('コピーしました。Claude や ChatGPT を開いて、貼り付けてください。', 5000);
+  catch { const x = document.createElement('textarea'); x.value = t; x.style.cssText = 'position:fixed;top:0;opacity:0'; document.body.append(x); x.select(); const ok = document.execCommand('copy'); x.remove(); if (!ok) return toast('コピーできませんでした。文章を長押ししてコピーしてください。', 6000); }
+  toast(done, 5000);
+}
+
+let ai = { talk: [], busy: 0, err: null, more: '' }; // アプリの中での AI とのやりとり。busy は順番の番号（0 は待っていない）
+let aiNo = 0;
+const loadTalk = () => { const t = demo ? null : Store.get('aitalk'); ai = { talk: Array.isArray(t) ? t.filter(x => x && typeof x.text === 'string' && (x.who === 'me' || x.who === 'ai')) : [], busy: 0, err: null, more: '' }; };
+const toAnswer = () => setTimeout(() => (document.querySelector('.box.wait,.box.bad') || document.getElementById('lastq'))?.scrollIntoView({ block: ai.busy || ai.err ? 'center' : 'start' }), 0);
+async function runAi() {
+  const no = ++aiNo, d = demo; ai.busy = no; ai.err = null; toAnswer();
+  let out, err; try { out = await Ai.send(Store.get('aikey'), ai.talk); } catch (e) { err = e; }
+  if (ai.busy !== no || d !== demo) return;          // やめたあと、または画面を移ったあとの返事は使わない
+  ai.busy = 0; if (err) { if (!err.kind) console.error(err); ai.err = err.kind ? err : { kind: 'other', message: 'うまく動きませんでした。もう一度押してください。' }; }
+  else { ai.talk.push({ who: 'ai', text: out.text }); ai.more = ''; if (!demo && !Store.set('aitalk', ai.talk)) toast('答えを保存できませんでした'); }
+  if (scr === 'ask') { draw(); toAnswer(); } else if (!err) toast('AIの答えが届きました。「AIに相談」で見られます。', 5000);
 }
 
 // 見本モード：架空のラウンドを見るだけ。保存も変更もしない
@@ -161,7 +174,7 @@ const nav = {
   demo: v => { demo = structuredClone(makeSampleRounds()); sheet = null; ana.scope = '全部'; scr = v === 'ana' ? 'ana' : 'data'; if (scr === 'ana') analyze(); },
   lockend: () => { nav.resume(); sheet = 'end'; },
   resume: () => { const r = liveRound(); if (r) open(r, true, null, 'top'); },
-  go: v => { if (v === 'top') demo = null; if ((v === 'data' || v === 'ana') && !demo && liveRound()) { want = v; sheet = 'lock'; return; } scr = v; if (v === 'ana') analyze(); },
+  go: v => { if (v === 'top') demo = null; if ((v === 'data' || v === 'ana') && !demo && liveRound()) { want = v; sheet = 'lock'; return; } if (v === 'ask' && scr === 'ana' && !ai.busy) loadTalk(); scr = v; if (v === 'ana') analyze(); },
   tab: v => { tab = v; }, span: v => { span = v; }, mclub: v => { mclub = v; },
   pick: v => { courseSel = v; sheet = 'tee'; },
   start: v => {
@@ -182,6 +195,14 @@ const nav = {
   view: v => { const r = findR(v); if (r) open(r, false, 0, 'data'); },
   ev: v => { const [id, h] = v.split('|'), r = findR(id); if (r) open(r, false, +h, scr); },
   scope: v => { ana.scope = v; analyze(); },
+  aiask: () => { if (ai.busy) return; if (ask.kind === '自由に聞く' && !ask.free.trim()) return toast('聞きたいことを書いてください'); ai.talk = [{ who: 'me', text: askText(), show: ask.kind + (ask.free.trim() ? '：' + ask.free.trim() : '') }]; ai.more = ''; runAi(); },
+  aimore: () => { const t = ai.more.trim(); if (ai.busy) return; if (!t) return toast('聞きたいことを書いてください'); ai.talk.push({ who: 'me', text: t, show: t }); runAi(); },
+  airetry: () => { if (!ai.busy && ai.talk.at(-1)?.who === 'me') runAi(); },
+  aistop: () => { aiNo++; ai.busy = 0; ai.err = { kind: 'stop', message: '止めました。' }; },
+  aicopy: () => copyText(ai.talk.filter(t => t.who === 'ai').at(-1).text, 'コピーしました'),
+  aiclear: () => { if (!demo) Store.del('aitalk'); ai = { talk: [], busy: 0, err: null, more: '' }; },
+  keysave: () => { const k = document.getElementById('aikey').value.trim(); if (!Ai.okKey(k)) return toast('鍵の形ではないようです。コピーし直して、貼り付けてください。', 5000); if (!Store.set('aikey', k)) return toast('保存できませんでした'); ai.err = null; scr = 'ask'; toast('鍵を保存しました。「AIに聞く」を押せます。', 4000); },
+  keydel: () => { Store.del('aikey'); toast('このiPhoneから鍵を消しました。もう使わないときは、Googleのページでも消してください。', 6000); },
   askkind: v => { ask.kind = v; }, askcopy: copyAsk,
   asksend: async () => { try { await navigator.share({ text: askText() }); } catch (e) { if (e.name !== 'AbortError') copyAsk(); } },
   hand: v => { set.hand = v; Store.saveSettings(set); },
@@ -211,7 +232,7 @@ async function analyze() {
   ana.res = ana.err = null; ana.n = use.length; ana.r = use.at(-1);
   if (!use.length) return;
   try { const r = await Brain.run(use); if (ana.key === key) ana.res = r; } catch (e) { if (ana.key === key) ana.err = e.message; }
-  if (scr === 'ana' || (scr === 'ask' && document.activeElement?.id !== 'askfree')) draw();
+  if (scr === 'ana' || (scr === 'ask' && !/^ask/.test(document.activeElement?.id || ''))) draw();
 }
 async function backup() {
   const text = Store.backup(), name = 'The19th_' + today() + '.json', done = () => { set.lastBackup = Date.now(); Store.saveSettings(set); toast('バックアップを書き出しました'); draw(); };
@@ -332,7 +353,16 @@ const S = {
       + (a.details.length ? '<h3>くわしい数字' + tip('details') + '</h3><div class="ls">' + a.details.map(d => `<details class="d"><summary><span>${esc(d.title)}</span><em>見る</em></summary><div class="rows">${d.rows.map(r => `<span>${ph(r[0])}</span>${cell(r[1])}`).join('')}</div></details>`).join('') + '</div>' : '');
     return head('分析') + `<div class="pg rd"><div class="seg two">${['最新', '全部'].map(x => but('scope', x, x === '最新' ? '最新のラウンド' : 'これまで全部', ana.scope === x ? 'on' : '')).join('')}</div><p class="note" style="margin-top:9px">${ana.n ? (ana.scope === '最新' ? md(ana.r.date) + '　' + esc(ana.r.course) : ana.n + 'ラウンド分') : ''}</p>${b}<p class="note" style="margin-top:16px">頭脳 ${esc(Brain.cur()?.ver || 'なし')}</p></div>`;
   },
-  ask: () => head('AIに相談', 'ana') + `<div class="pg rd"><h3>何を聞きますか${tip('ask')}</h3><div class="seg two">${Object.keys(Consult.ASK).map(k => but('askkind', k, k, k === ask.kind ? 'on' : '')).join('')}</div><h3><label for="askfree">${ask.kind === '自由に聞く' ? '聞きたいこと' : '付け足したいこと（なくてもよい）'}</label></h3><textarea id="askfree" rows="3" maxlength="1000" placeholder="例：練習は週に1回、1時間くらい">${esc(ask.free)}</textarea><h3>渡す記録</h3><div class="seg two">${['最新', '全部'].map(x => but('scope', x, x === '最新' ? '最新のラウンド' : 'これまで全部', ana.scope === x ? 'on' : '')).join('')}</div><div class="acts">${navigator.share ? but('asksend', '', 'AIアプリに渡す', 'btn p') : ''}${but('askcopy', '', '文章をコピーする', navigator.share ? 'btn' : 'btn p')}</div><div class="ls"><details class="d"><summary><span>渡す文章を見る</span><em>見る</em></summary><pre id="asktext">${esc(askText())}</pre></details></div></div>`,
+  ask: () => {
+    const key = Store.get('aikey'), last = ai.talk.at(-1);
+    const talk = ai.talk.map((t, i) => t.who === 'ai' ? '<div class="box ans">' + Ai.html(t.text) + '</div>' : '<p class="q"' + (i === ai.talk.length - 1 || i === ai.talk.length - 2 ? ' id="lastq"' : '') + '>' + esc(t.show) + '</p>').join('');
+    const res = !(ai.talk.length || ai.busy || ai.err) ? '' : '<h3>AIの答え</h3>' + talk
+      + (ai.busy ? '<div class="box wait" role="status">考えています。長いと1分くらいかかります。</div>' + but('aistop', '', 'やめる', 'btn') : '')
+      + (ai.err ? '<div class="box bad" role="alert">' + esc(ai.err.message) + '</div>' + (ai.err.kind === 'key' ? but('go', 'key', '鍵を入れ直す', 'btn p') : but('airetry', '', 'もう一度聞く', 'btn p')) : '')
+      + (last?.who === 'ai' && !ai.busy ? '<h3><label for="askmore">続けて聞く</label></h3><textarea id="askmore" rows="2" maxlength="1000" placeholder="例：家でできる練習はある？">' + esc(ai.more) + '</textarea><div class="acts">' + but('aimore', '', '続けて聞く', 'btn p') + but('aicopy', '', '答えをコピーする', 'btn') + but('aiclear', '', 'この答えを消す', 'btn') + '</div>' : '');
+    return head('AIに相談', 'ana') + `<div class="pg rd"><h3>何を聞きますか${tip('ask')}</h3><div class="seg two">${Object.keys(Consult.ASK).map(k => but('askkind', k, k, k === ask.kind ? 'on' : '')).join('')}</div><h3><label for="askfree">${ask.kind === '自由に聞く' ? '聞きたいこと' : '付け足したいこと（なくてもよい）'}</label></h3><textarea id="askfree" rows="3" maxlength="1000" placeholder="例：練習は週に1回、1時間くらい">${esc(ask.free)}</textarea><h3>渡す記録</h3><div class="seg two">${['最新', '全部'].map(x => but('scope', x, x === '最新' ? '最新のラウンド' : 'これまで全部', ana.scope === x ? 'on' : '')).join('')}</div><div class="acts">${ai.busy ? '' : key ? but('aiask', '', 'AIに聞く', 'btn p') : but('go', 'key', 'ここで答えを聞けるようにする', 'btn p')}</div>${res}<div class="ls"><details class="d"><summary><span>渡す文章・ほかのAIアプリ</span><em>見る</em></summary><div class="acts">${navigator.share ? but('asksend', '', 'ほかのAIアプリに渡す', 'btn') : ''}${but('askcopy', '', '文章をコピーする', 'btn')}</div><pre id="asktext">${esc(askText())}</pre></details></div>${key ? but('go', 'key', 'AIの鍵の設定', 'btn') : ''}</div>`;
+  },
+  key: () => { const k = Store.get('aikey'); return head('AIの鍵', 'ask') + `<div class="pg rd"><p class="note">鍵（APIキー）は、このアプリからGoogleのAI「Gemini」を使うための、自分専用の合言葉です。最初に1回だけ入れます。</p>${k ? '<div class="box">鍵は入っています（終わりの4文字 ' + esc(k.slice(-4)) + '）</div>' : ''}<h3>鍵の作り方</h3><div class="box"><ol><li>下のボタンでGoogleのページを開き、ログインします。</li><li>「APIキーを作成」（Create API key）を押します。</li><li>出てきた鍵をコピーして、この画面に戻ります。</li><li>下の欄に貼り付けて、「保存する」を押します。</li></ol></div><a class="btn a" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Googleの鍵のページを開く</a><h3><label for="aikey">鍵を貼り付ける</label></h3><input id="aikey" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="220"><div class="acts">${but('keysave', '', '保存する', 'btn p')}${k ? but('keydel', '', '鍵を消す', 'btn') : ''}</div><h3>知っておくこと</h3><div class="box"><ul><li>無料の範囲で使うには、Googleのページで支払いの設定をしないでください。</li><li>無料の範囲では、送った内容がGoogleのサービス改善に使われます。名前など、知られたくないことは書かないでください。</li><li>鍵は人に見せないでください。このiPhoneの中だけに保存し、バックアップにも入れません。</li></ul></div></div>`; },
   set: () => { const c = Brain.cur(), p = Brain.prev(); return head('設定') + `<div class="pg"><h3>バックアップ${tip('backup')}</h3><p class="note">${set.lastBackup ? '前回：' + new Date(set.lastBackup).toLocaleString('ja-JP') : 'まだ書き出していません。'}<br>アイコンを消すと、記録も消えます。</p>${but('backup', '', 'バックアップを書き出す', 'btn p')}${but('restore', '', 'バックアップから復元', 'btn')}<h3>打ち方</h3><div class="seg two">${['左', '右'].map(v => but('hand', v, v + '打ち', set.hand === v ? 'on' : '')).join('')}</div><h3>使うクラブ（${set.clubs.length}本）</h3><div class="clubs">${MASTER.map(x => but('clubt', x, x, set.clubs.includes(x) ? 'on' : '')).join('')}</div><h3>番手のキャリー${tip('carry')}</h3><div class="cy">${MASTER.filter(x => set.clubs.includes(x)).map((x, i) => `<label for="cy${i}"><span class="n">${x}</span><input type="number" inputmode="numeric" id="cy${i}" data-carry="${x}" value="${set.carry[x] ?? ''}" min="1" max="400"></label>`).join('')}</div><h3>頭脳${tip('brain')}</h3>${but('braincheck', '', '新しい頭脳があるか確認', 'btn')}${newBrain ? but('brainup', '', '頭脳を ' + esc(newBrain.ver) + ' に更新', 'btn p') : ''}${p ? but('brainroll', '', '1つ前（' + esc(p.ver) + '）に戻す', 'btn') : ''}${but('brainfile', '', 'ファイルから頭脳を入れる', 'btn')}<h3>見本データ${tip('demo')}</h3>${but('demo', 'data', '見本データで見てみる', 'btn')}<h3>版の番号</h3><div class="box"><dl><dt>アプリ</dt><dd>${APP_VERSION}</dd><dt>頭脳</dt><dd>${esc(c?.ver || 'なし')}</dd><dt>データ形式</dt><dd>${Store.FORMAT}</dd></dl></div></div>`; }
 };
 
@@ -377,6 +407,7 @@ app.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'askfree') { ask.free = t.value; const p = document.getElementById('asktext'); if (p) p.textContent = askText(); return; }
   if (scr === 'set' && t.dataset.carry) { const n = Math.round(+t.value); set.carry[t.dataset.carry] = n >= 1 && n <= 400 ? n : null; if (!Store.saveSettings(set)) toast('保存できませんでした'); return; }
+  if (t.id === 'askmore') { ai.more = t.value; return; }
   if (!ed || scr !== 'edit') return;
   if (t.dataset.y != null) { const n = Math.round(+t.value); ed.c.tees[ed.t].yd[+t.dataset.y] = n >= 1 && n <= 999 ? n : null; const f = ed.c.tees[ed.t].yd.filter(v => v); document.getElementById('esum').textContent = `${f.length}/18ホール　合計 ${f.reduce((a, b) => a + b, 0).toLocaleString()}y`; }
   else if (t.id === 'ename') ed.c.name = t.value.trim() || 'コース';
