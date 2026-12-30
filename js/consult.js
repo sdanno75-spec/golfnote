@@ -1,0 +1,31 @@
+// 集計を、AI に渡す相談の文章にまとめる担当。通信はしない（文章を作るだけ）。
+const Consult = (() => {
+  // 選べる相談。ここを直せば、AI への頼み方が変わる
+  const ASK = {
+    '練習メニュー': 'いちばんスコアが縮まる練習を、優先順位をつけて3つまで教えてください。それぞれ、なぜ先にやるのか（データの数字を根拠に）、やり方、回数や時間、できたと言える目安を書いてください。',
+    '苦手の原因': '苦手なクラブとミスについて、考えられる原因を可能性の高い順に教えてください。それぞれ、自分で確かめる方法と、直し方を1つずつ書いてください。',
+    '攻め方': '次のラウンドで、スコアを崩さないための攻め方を教えてください。基本はパーオン狙い、1回ミスしたらボギーオン狙いに切りかえます。ティーショット、グリーンを狙う打、80ヤード以内、パットに分けて、決めごとの形で書いてください。',
+    '自由に聞く': ''
+  };
+  const pc = (a, b) => b ? Math.round(a / b * 100) + '%（' + a + '/' + b + '）' : '記録なし';
+  const sign = n => n > 0 ? '+' + n : String(n);
+  function text({ rounds, carry, hand, brain, kind, free, demo }) {
+    const k = Stats.summary(rounds), r = Stats.rates(rounds), m = Stats.misses(rounds), fly = Stats.clubs(rounds, carry), L = [];
+    const add = (h, rows) => { if (rows.length) L.push('', '## ' + h, ...rows.map(x => '- ' + x)); };
+    L.push('あなたはゴルフのコーチです。下の記録を読んで、相談に答えてください。', '', '## 相談', ...[ASK[kind], (free || '').trim()].filter(Boolean));
+    if (!ASK[kind] && !(free || '').trim()) L.push('この記録を見て、気づいたことと、次にやるとよいことを教えてください。');
+    add('答え方のお願い', ['日本語で、専門用語には短い説明をつける', '記録から言えることと、推測を分けて書く', '数が少ない項目（10打未満）は、たまたまの可能性があると書く', hand + '打ちなので、左右の説明は' + hand + '打ちに合わせる', '足りない情報があれば、最後に質問を3つまでする']);
+    add('プレーヤー', [hand + '打ちのアマチュア', '距離の単位はヤード', rounds.length + 'ラウンド分（' + rounds[0].date + (rounds.length > 1 ? ' から ' + rounds.at(-1).date : '') + '）', ...(demo ? ['これはアプリの動きを試すための、架空の記録です'] : [])]);
+    add('スコア', [...(k.n ? ['平均 ' + k.avg + '、ベスト ' + k.best + '、平均パット ' + k.putts + '（18ホールそろった' + k.n + '回）'] : []), ...r.par.filter(x => x[1] !== '−').map(x => 'パー' + x[0] + 'の平均 ' + x[1]),
+      ...rounds.slice(-5).map(q => { const t = Stats.total(q.holes); return q.date + '　' + t.s + '打（' + sign(t.r) + '）、パット ' + t.putts + (t.n < 18 ? '、' + t.n + 'ホール' : ''); })]);
+    add('率', [...r.rows.map(x => x.k + ' ' + pc(x.a, x.b) + '：' + x.note), ...r.nums.map(x => x[0] + ' ' + x[1])]);
+    add('クラブごと', Object.keys(m.used).sort((a, b) => m.used[b] - m.used[a]).map(c => { const q = Stats.misses(rounds, c), f = fly[c]; return c + '：グッドショット ' + pc(q.good, q.n) + (carry[c] > 0 ? '、ふだんのキャリー ' + carry[c] : '') + (f ? '、実際の平均 ' + f.avg + '（転がり込み、' + f.n + '打）' : '') + (q.rows.length ? '、ミスは ' + q.rows.slice(0, 4).map(x => x.k + x.n).join('・') : ''); }));
+    add('ミス全体（当たりを記録した' + m.n + '打のうち）', m.rows.map(x => x.k + ' ' + x.n + '回、多いクラブは' + x.club));
+    if (brain) add('アプリの自動分析（参考）', [brain.issue && '次の課題：' + brain.issue.title + '。' + brain.issue.sub, ...brain.practice.map((p, i) => '優先順位' + (i + 1) + '：' + p.title + '。' + p.sub + '。' + p.text)].filter(Boolean));
+    if (rounds.length === 1) add('全ホールの記録（残り距離・ライ・クラブ・当たり）', rounds[0].holes.map((h, i) => h.shots.length ? (i + 1) + '番 パー' + h.par + '、スコア ' + (Stats.score(h) ?? '途中') + '、パット ' + (h.putts ?? '−') + '：' + h.shots.map(s => [s.d != null ? s.d + 'y' : '', s.lie, s.club, s.res, s.al && '構えが' + s.al + '向き', s.ob && 'OB・池'].filter(Boolean).join(' ')).join(' → ') : '').filter(Boolean));
+    add('記録の決まり', ['グッドショットかどうかは、本人の感覚', 'パットの距離、風、傾斜の向き、スイングの映像は記録していない', '「出なかった」は、バンカーから出なかった打', '構えの向き（アライメント）は、目標に対して体が向いていた側']);
+    return L.join('\n');
+  }
+  return { ASK, text };
+})();
+if (typeof module !== 'undefined') module.exports = Consult;

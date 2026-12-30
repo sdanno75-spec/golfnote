@@ -1,5 +1,5 @@
 // 画面と入力の担当
-const APP_VERSION = '1.8.0'; // アプリの名前を変えるときは index.html と manifest.json も直す
+const APP_VERSION = '1.9.0'; // アプリの名前を変えるときは index.html と manifest.json も直す
 const APP_NAME = 'The 19th';
 {
 const MASTER = ['1W','3W','4W','5W','7W','9W','2U','3U','4U','5U','6U','4I','5I','6I','7I','8I','9I','PW','UW','SW','48°','50°','52°','54°','56°','58°','60°'];
@@ -24,6 +24,7 @@ const TIPS = {
   practice: ['優先順位の決め方', 'そのミスで何打くらい失ったかを見積もり、多い順に並べています。', '「まだ参考程度」は、数が少なく、たまたまの可能性があるものです。'],
   details: ['くわしい数字', ['番手選び', 'グッドショットだけで、設定キャリーが残り距離に足りていたかを比べる'], ['ミス', 'グッド以外の打と、OB・池'], '割合の右の数字は「当てはまった数／全体の数」です。'],
   sand: ['バンカーの入れ方', ['出なかった', '押すと1打と数え、同じ距離とクラブで次の打を用意します。出るまで、1打につき1回押すだけです'], ['ナイスアウト', 'うまく出た打。グッドショットとして数えます'], ['ショート・オーバーなど', '出たけれど、思った所に行かなかった打'], '打ち直しでクラブを替えたときは、下の「クラブ変更」を押します。'],
+  ask: ['AIに相談する', '集計を文章にまとめて、ClaudeやChatGPTなどのAIアプリに渡します。このアプリが勝手に送ることはありません。', '渡るのは、日付、スコア、集計、クラブの距離です。名前とコース名は入りません。', '「AIアプリに渡す」で行き先に出てこないときは、「コピーする」を押して、AIアプリに貼り付けてください。', 'AIの答えは、まちがうことがあります。試すかどうかは、自分の感覚と合わせて決めてください。'],
   res: ['当たりの入れ方', 'アライメント（構えの向き）のズレとOB・池は、当たりより先に押します。', '当たりを押すと、次へ進みます。'],
   sum: ['記録の直し方', '打を押すと、その打を直せます。'],
   edit: ['コースの入れ方', 'スコアカードの数字を入れます。パーは押すと 3・4・5 と変わります。', '入れるたびに保存されます。'],
@@ -47,6 +48,15 @@ const newId = p => p + '-' + Date.now().toString(36) + '-' + Math.random().toStr
 let set = Store.settings(), scr = 'top', tab = 'スコア', span = '全部', mclub = '', sheet = null, bar = null, toastT = 0;
 let R = null, U = null, live = false, back = 'top';           // 開いているラウンドと、その入力状態
 let ana = { scope: '最新' }, ed = null, own = {}, courseSel = null, newBrain = null, swWait = null;
+
+let ask = { kind: '練習メニュー', free: '' }; // AI への相談
+const askText = () => { const all = pool(); return Consult.text({ rounds: ana.scope === '最新' ? all.slice(-1) : all, carry: set.carry, hand: set.hand, brain: ana.res, kind: ask.kind, free: ask.free, demo: !!demo }); };
+async function copyAsk() {
+  const t = askText();
+  try { await navigator.clipboard.writeText(t); }
+  catch { const x = document.createElement('textarea'); x.value = t; x.style.cssText = 'position:fixed;top:0;opacity:0'; document.body.append(x); x.select(); const ok = document.execCommand('copy'); x.remove(); if (!ok) return toast('コピーできませんでした。下の「渡す文章を見る」を開き、長押しでコピーしてください。', 6000); }
+  toast('コピーしました。Claude や ChatGPT を開いて、貼り付けてください。', 5000);
+}
 
 // 見本モード：架空のラウンドを見るだけ。保存も変更もしない
 let demo = null, want = 'data'; // want＝見本を開いたら、どちらの画面を出すか
@@ -172,6 +182,8 @@ const nav = {
   view: v => { const r = findR(v); if (r) open(r, false, 0, 'data'); },
   ev: v => { const [id, h] = v.split('|'), r = findR(id); if (r) open(r, false, +h, scr); },
   scope: v => { ana.scope = v; analyze(); },
+  askkind: v => { ask.kind = v; }, askcopy: copyAsk,
+  asksend: async () => { try { await navigator.share({ text: askText() }); } catch (e) { if (e.name !== 'AbortError') copyAsk(); } },
   hand: v => { set.hand = v; Store.saveSettings(set); },
   clubt: v => { const on = set.clubs.includes(v); if (on && set.clubs.length <= 1) return; if (!on && set.clubs.length >= 15) return toast('ボタンに並べられるのは15本までです'); const a = on ? set.clubs.filter(c => c !== v) : [...set.clubs, v]; set.clubs = MASTER.filter(c => a.includes(c)); Store.saveSettings(set); },
   backup, restore: () => pickFile('.json,application/json,text/plain', async t => { const b = Store.readBackup(t); if (b.error) return toast(b.error, 5000); sheet = { restore: b }; draw(); }),
@@ -199,7 +211,7 @@ async function analyze() {
   ana.res = ana.err = null; ana.n = use.length; ana.r = use.at(-1);
   if (!use.length) return;
   try { const r = await Brain.run(use); if (ana.key === key) ana.res = r; } catch (e) { if (ana.key === key) ana.err = e.message; }
-  if (scr === 'ana') draw();
+  if (scr === 'ana' || (scr === 'ask' && document.activeElement?.id !== 'askfree')) draw();
 }
 async function backup() {
   const text = Store.backup(), name = 'The19th_' + today() + '.json', done = () => { set.lastBackup = Date.now(); Store.saveSettings(set); toast('バックアップを書き出しました'); draw(); };
@@ -309,16 +321,18 @@ const S = {
   ana: () => {
     const rank = (t, l) => l && l.length ? `<h3>${t}${tip('clubs')}</h3><div class="ls">${l.map(c => `<details class="rs"><summary><span><span class="n">${esc(c.club)}</span><small>${c.miss ? '多いミス　' + esc(c.miss) + ' ' + c.missN + '回' : 'ミスなし'}${c.few ? '　まだ参考程度' : ''}</small></span><span class="n">${Math.round(c.hit / c.n * 100)}%</span><small>${c.hit}/${c.n}</small></summary><div class="evs">${evList(c.ev)}</div></details>`).join('')}</div>` : '';
     const cell = v => { const m = /^(\d+\/\d+)（(.+)）$/.exec(v); return m ? `<b>${esc(m[2])}</b><small>${esc(m[1])}</small>` : `<b>${esc(v)}</b><small></small>`; };
+    const askBtn = but('go', 'ask', 'AIに相談する', 'btn p');
     const a = ana.res, con = (p, c, t) => p ? `<div class="con ${c}"><p>${t}${fewTag(p.few || a.few)}</p><h2>${ph(p.title)}</h2>${p.sub ? `<small>${ph(p.sub)}</small>` : ''}</div>` : ''; let b;
     if (!ana.n) b = '<div class="empty">まだ分析する記録がありません<small>ラウンドを終えると見られます。</small></div>' + but('demo', 'ana', '見本データで見てみる', 'btn p');
-    else if (ana.err) b = `<div class="con k"><p>頭脳が動きませんでした</p><h2>記録は無事です。スコアとデータは見られます</h2><small>${esc(ana.err)}</small></div>${Brain.prev() ? but('brainroll', '', '1つ前の頭脳（' + esc(Brain.prev().ver) + '）に戻す', 'btn p') : ''}${but('brainfix', '', '頭脳を入れ直す', 'btn')}`;
+    else if (ana.err) b = `<div class="con k"><p>頭脳が動きませんでした</p><h2>記録は無事です。スコアとデータは見られます</h2><small>${esc(ana.err)}</small></div>${Brain.prev() ? but('brainroll', '', '1つ前の頭脳（' + esc(Brain.prev().ver) + '）に戻す', 'btn p') : ''}${but('brainfix', '', '頭脳を入れ直す', 'btn')}` + askBtn;
     else if (!a) b = '<div class="empty">分析しています</div>';
-    else b = (a.issue ? '' : '<div class="con"><p>次の課題</p><h2>目立つ課題は見つかりませんでした</h2></div>') + con(a.issue, 'k', '次の課題') + '<div class="ls">' + con(a.try, '', '次のラウンドで試すこと') + con(a.good, '', '良かった点') + '</div>'
+    else b = (a.issue ? '' : '<div class="con"><p>次の課題</p><h2>目立つ課題は見つかりませんでした</h2></div>') + con(a.issue, 'k', '次の課題') + '<div class="ls">' + con(a.try, '', '次のラウンドで試すこと') + con(a.good, '', '良かった点') + '</div>' + askBtn
       + rank('得意なクラブ', a.clubs?.good) + rank('苦手なクラブ', a.clubs?.bad)
       + (a.practice.length ? '<h3>練習の優先順位' + tip('practice') + '</h3><div class="ls">' + a.practice.map((p, i) => `<details><summary><span class="n">${i + 1}</span><span>${ph(p.title)}<small>${ph(p.sub)}${p.few || a.few ? '　まだ参考程度' : ''}</small></span><em>根拠</em></summary><p>${ph(p.text)}</p><div class="evs">${evList(p.ev)}</div></details>`).join('') + '</div>' : '')
       + (a.details.length ? '<h3>くわしい数字' + tip('details') + '</h3><div class="ls">' + a.details.map(d => `<details class="d"><summary><span>${esc(d.title)}</span><em>見る</em></summary><div class="rows">${d.rows.map(r => `<span>${ph(r[0])}</span>${cell(r[1])}`).join('')}</div></details>`).join('') + '</div>' : '');
     return head('分析') + `<div class="pg rd"><div class="seg two">${['最新', '全部'].map(x => but('scope', x, x === '最新' ? '最新のラウンド' : 'これまで全部', ana.scope === x ? 'on' : '')).join('')}</div><p class="note" style="margin-top:9px">${ana.n ? (ana.scope === '最新' ? md(ana.r.date) + '　' + esc(ana.r.course) : ana.n + 'ラウンド分') : ''}</p>${b}<p class="note" style="margin-top:16px">頭脳 ${esc(Brain.cur()?.ver || 'なし')}</p></div>`;
   },
+  ask: () => head('AIに相談', 'ana') + `<div class="pg rd"><h3>何を聞きますか${tip('ask')}</h3><div class="seg two">${Object.keys(Consult.ASK).map(k => but('askkind', k, k, k === ask.kind ? 'on' : '')).join('')}</div><h3><label for="askfree">${ask.kind === '自由に聞く' ? '聞きたいこと' : '付け足したいこと（なくてもよい）'}</label></h3><textarea id="askfree" rows="3" maxlength="1000" placeholder="例：練習は週に1回、1時間くらい">${esc(ask.free)}</textarea><h3>渡す記録</h3><div class="seg two">${['最新', '全部'].map(x => but('scope', x, x === '最新' ? '最新のラウンド' : 'これまで全部', ana.scope === x ? 'on' : '')).join('')}</div><div class="acts">${navigator.share ? but('asksend', '', 'AIアプリに渡す', 'btn p') : ''}${but('askcopy', '', '文章をコピーする', navigator.share ? 'btn' : 'btn p')}</div><div class="ls"><details class="d"><summary><span>渡す文章を見る</span><em>見る</em></summary><pre id="asktext">${esc(askText())}</pre></details></div></div>`,
   set: () => { const c = Brain.cur(), p = Brain.prev(); return head('設定') + `<div class="pg"><h3>バックアップ${tip('backup')}</h3><p class="note">${set.lastBackup ? '前回：' + new Date(set.lastBackup).toLocaleString('ja-JP') : 'まだ書き出していません。'}<br>アイコンを消すと、記録も消えます。</p>${but('backup', '', 'バックアップを書き出す', 'btn p')}${but('restore', '', 'バックアップから復元', 'btn')}<h3>打ち方</h3><div class="seg two">${['左', '右'].map(v => but('hand', v, v + '打ち', set.hand === v ? 'on' : '')).join('')}</div><h3>使うクラブ（${set.clubs.length}本）</h3><div class="clubs">${MASTER.map(x => but('clubt', x, x, set.clubs.includes(x) ? 'on' : '')).join('')}</div><h3>番手のキャリー${tip('carry')}</h3><div class="cy">${MASTER.filter(x => set.clubs.includes(x)).map((x, i) => `<label for="cy${i}"><span class="n">${x}</span><input type="number" inputmode="numeric" id="cy${i}" data-carry="${x}" value="${set.carry[x] ?? ''}" min="1" max="400"></label>`).join('')}</div><h3>頭脳${tip('brain')}</h3>${but('braincheck', '', '新しい頭脳があるか確認', 'btn')}${newBrain ? but('brainup', '', '頭脳を ' + esc(newBrain.ver) + ' に更新', 'btn p') : ''}${p ? but('brainroll', '', '1つ前（' + esc(p.ver) + '）に戻す', 'btn') : ''}${but('brainfile', '', 'ファイルから頭脳を入れる', 'btn')}<h3>見本データ${tip('demo')}</h3>${but('demo', 'data', '見本データで見てみる', 'btn')}<h3>版の番号</h3><div class="box"><dl><dt>アプリ</dt><dd>${APP_VERSION}</dd><dt>頭脳</dt><dd>${esc(c?.ver || 'なし')}</dd><dt>データ形式</dt><dd>${Store.FORMAT}</dd></dl></div></div>`; }
 };
 
@@ -361,6 +375,7 @@ app.addEventListener('click', e => {
 });
 app.addEventListener('input', e => {
   const t = e.target;
+  if (t.id === 'askfree') { ask.free = t.value; const p = document.getElementById('asktext'); if (p) p.textContent = askText(); return; }
   if (scr === 'set' && t.dataset.carry) { const n = Math.round(+t.value); set.carry[t.dataset.carry] = n >= 1 && n <= 400 ? n : null; if (!Store.saveSettings(set)) toast('保存できませんでした'); return; }
   if (!ed || scr !== 'edit') return;
   if (t.dataset.y != null) { const n = Math.round(+t.value); ed.c.tees[ed.t].yd[+t.dataset.y] = n >= 1 && n <= 999 ? n : null; const f = ed.c.tees[ed.t].yd.filter(v => v); document.getElementById('esum').textContent = `${f.length}/18ホール　合計 ${f.reduce((a, b) => a + b, 0).toLocaleString()}y`; }
