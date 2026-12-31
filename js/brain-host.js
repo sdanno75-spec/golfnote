@@ -7,9 +7,11 @@ const Brain = (() => {
   const count = v => Number.isInteger(v) && v >= 0 ? v : 0;
   const clubList = a => (Array.isArray(a) ? a : []).slice(0, 5).filter(c => c && text(c.club)).map(c => ({ club: text(c.club, 10), n: count(c.n), hit: count(c.hit), miss: text(c.miss, 20), missN: count(c.missN), few: !!c.few, ev: (point({ title: '-', ev: c.ev })).ev }));
   const advice = a => a && typeof a === 'object' && text(a.menu) && text(a.cause) && text(a.plan) ? { menu: text(a.menu, 4000), cause: text(a.cause, 4000), plan: text(a.plan, 4000), topics: (Array.isArray(a.topics) ? a.topics : []).slice(0, 60).filter(t => t && Array.isArray(t.w) && text(t.t)).map(t => ({ w: t.w.slice(0, 20).map(x => text(x, 20)).filter(Boolean), t: text(t.t, 1500) })) } : null;
+  const dec = (v, m = 200) => typeof v === 'number' && isFinite(v) ? Math.max(-m, Math.min(m, Math.round(v * 10) / 10)) : 0;
+  const gain = g => g && typeof g === 'object' && Array.isArray(g.rows) && g.rows.length ? { target: dec(g.target), holes: count(g.holes), own: dec(g.own), goal: dec(g.goal), total: dec(g.total), noPutt: count(g.noPutt), rows: g.rows.slice(0, 6).filter(x => x && text(x.k)).map(x => ({ k: text(x.k, 30), v: dec(x.v), n: count(x.n), note: text(x.note, 60) })), worst: point({ title: '-', ev: g.worst }).ev } : null;
   function clean(r) {
     if (!r || typeof r !== 'object' || !Array.isArray(r.practice) || !Array.isArray(r.details)) throw Error('頭脳の返事の形が違います');
-    return { few: !!r.few, advice: advice(r.advice), issue: point(r.issue), good: point(r.good), try: point(r.try), clubs: r.clubs && typeof r.clubs === 'object' ? { n: count(r.clubs.n), hit: count(r.clubs.hit), good: clubList(r.clubs.good), bad: clubList(r.clubs.bad) } : null, practice: r.practice.slice(0, 5).map(point).filter(Boolean),
+    return { few: !!r.few, advice: advice(r.advice), gain: gain(r.gain), issue: point(r.issue), good: point(r.good), try: point(r.try), clubs: r.clubs && typeof r.clubs === 'object' ? { n: count(r.clubs.n), hit: count(r.clubs.hit), good: clubList(r.clubs.good), bad: clubList(r.clubs.bad) } : null, practice: r.practice.slice(0, 5).map(point).filter(Boolean),
       details: r.details.slice(0, 12).filter(d => d && Array.isArray(d.rows)).map(d => ({ title: text(d.title), rows: d.rows.slice(0, 20).filter(Array.isArray).map(x => [text(String(x[0])), text(String(x[1]))]) })) };
   }
   function run(src, rounds) {

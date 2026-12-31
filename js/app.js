@@ -1,5 +1,5 @@
 // 画面と入力の担当
-const APP_VERSION = '1.15.0'; // アプリの名前を変えるときは index.html と manifest.json も直す
+const APP_VERSION = '1.16.0'; // アプリの名前を変えるときは index.html と manifest.json も直す
 const APP_NAME = 'The 19th';
 {
 const MASTER = ['1W','3W','4W','5W','7W','9W','2U','3U','4U','5U','6U','4I','5I','6I','7I','8I','9I','PW','UW','SW','48°','50°','52°','54°','56°','58°','60°'];
@@ -21,7 +21,8 @@ const TIPS = {
   'ミス': ['ミスの見方', 'グッド率は、当たりを記録した打のうち、グッドショットの割合です。', '割合は、当たりを記録した打のうち、そのミスが出た割合です。1打でミスとOBが重なると、両方に数えます。', '行を押すと、そのミスをした打が新しい順に12件まで出ます。'],
   '飛距離': ['飛距離の見方', ['平均', '転がりも含む、実際の距離。グッドショットのうち、残りが設定キャリーの8割以上の打だけで計算'], ['設定キャリー', '設定で入れた、転がりを含まない距離'], 'ティーショットは、「今日の距離」を直していなければ、カードの距離から計算します。'],
   clubs: ['得意・苦手の決め方', 'グッドショットの割合を、自分の全クラブの平均と比べています。ミスとOB・池は、どちらも「グッドではない」と数えます。', 'グリーン周りのバンカーは、クラブの得意・苦手に入れず、別に数えます。', '5打以上打ったクラブだけが対象です。打数が少ないクラブは、たまたまの結果で上位に来ないように、少し平均に寄せて比べます。', '行を押すと、もとになった打が出ます。'],
-  practice: ['優先順位の決め方', 'そのミスで何打くらい失ったかを見積もり、多い順に並べています。', '「まだ参考程度」は、数が少なく、たまたまの可能性があるものです。'],
+  gain: ['損得の見方', '目指すスコアで回る人なら、そこから平均あと何打で上がるか。それを1打ごとに比べて、足したものです。', ['マイナス', '目標の人より多くかかった打数'], ['プラス', '目標の人より少なくすんだ打数'], '例：残り150yから打って、林に入ると大きなマイナス、花道なら小さなマイナスになります。', '目標の人の数字は、PGAツアーと、90で回る人の研究（ブローディ教授）の間をとった推定です。', 'パットの距離が未入力のホールは、寄せの後は3m、ほかは6mとみなしています。'],
+  practice: ['優先順位の決め方', '1打ごとの損得を足して、多く失っている順に並べています。目標のスコアで回る人と比べた、推定です。', '残り距離やライの未入力が多いときは、ミスの種類ごとの目安を使います。', '「まだ参考程度」は、数が少なく、たまたまの可能性があるものです。'],
   details: ['くわしい数字', ['番手選び', 'グッドショットだけで、設定キャリーが残り距離に足りていたかを比べる'], ['ミス', 'グッド以外の打と、OB・池'], '割合の右の数字は「当てはまった数／全体の数」です。'],
   sand: ['バンカーの入れ方', ['出なかった', '押すと1打と数え、同じ距離とクラブで次の打を用意します。出るまで、1打につき1回押すだけです'], ['ナイスアウト', 'うまく出た打。グッドショットとして数えます'], ['ショート・オーバーなど', '出たけれど、思った所に行かなかった打'], '打ち直しでクラブを替えたときは、下の「クラブ変更」を押します。'],
   ask: ['AIに相談する', ['内蔵AI', 'このiPhoneの中だけで計算します。記録をどこにも送らず、圏外でも、鍵がなくても、すぐ答えます。決まった考え方で答えるので、自由な文章は苦手です'], ['Gemini', '集計を文章にまとめて、GoogleのAIに送ります。文章の意味まで読んで答えます。電波と鍵がいります'], 'Geminiに渡るのは、日付、スコア、集計、クラブの距離と、書いた相談です。押したときだけ送り、名前とコース名は入りません。', 'ClaudeやChatGPTに聞きたいときは、「渡す文章・ほかのAIアプリ」から渡せます。', '最後のやりとりは、圏外でも読み返せます。', 'AIの答えは、まちがうことがあります。試すかどうかは、自分の感覚と合わせて決めてください。'],
@@ -404,12 +405,13 @@ const S = {
   ana: () => {
     const rank = (t, l) => l && l.length ? `<h3>${t}${tip('clubs')}</h3><div class="ls">${l.map(c => `<details class="rs"><summary><span><span class="n">${esc(c.club)}</span><small>${c.miss ? '多いミス　' + esc(c.miss) + ' ' + c.missN + '回' : 'ミスなし'}${c.few ? '　まだ参考程度' : ''}</small></span><span class="n">${Math.round(c.hit / c.n * 100)}%</span><small>${c.hit}/${c.n}</small></summary><div class="evs">${evList(c.ev)}</div></details>`).join('')}</div>` : '';
     const cell = v => { const m = /^(\d+\/\d+)（(.+)）$/.exec(v); return m ? `<b>${esc(m[2])}</b><small>${esc(m[1])}</small>` : `<b>${esc(v)}</b><small></small>`; };
+    const gainBox = g => { if (!g) return ''; const top = Math.max(1, ...g.rows.map(x => Math.abs(x.v))), sg = v => (v > 0 ? '+' : v < 0 ? '−' : '±') + Math.abs(v).toFixed(1); return `<h3>${g.target}の人と比べた損得${tip('gain')}</h3><div class="gn"><p>1ラウンドあたり・推定${ana.res.few ? '　まだ参考程度' : ''}</p>${g.rows.map(x => `<div><span>${ph(x.k)}${x.note ? `<small>${ph(x.note)}</small>` : ''}</span><i><u class="${x.v < 0 ? 'm' : 'p'}" style="width:${Math.abs(x.v) / top * 50}%"></u></i><b class="n ${x.v < 0 ? 'm' : ''}">${sg(x.v)}</b></div>`).join('')}<div class="t"><span>合計</span><i></i><b class="n">${sg(g.total)}</b></div></div>${g.worst.length ? `<div class="ls"><details class="d"><summary><span>損が大きかった打</span><em>見る</em></summary><div class="evs">${evList(g.worst)}</div></details></div>` : ''}`; };
     const askBtn = but('go', 'ask', 'AIに相談する', 'btn p');
     const a = ana.res, con = (p, c, t) => p ? `<div class="con ${c}"><p>${t}${fewTag(p.few || a.few)}</p><h2>${ph(p.title)}</h2>${p.sub ? `<small>${ph(p.sub)}</small>` : ''}</div>` : ''; let b;
     if (!ana.n) b = '<div class="empty">まだ分析する記録がありません<small>ラウンドを終えると見られます。</small></div>' + but('demo', 'ana', '見本データで見てみる', 'btn p');
     else if (ana.err) b = `<div class="con k"><p>頭脳が動きませんでした</p><h2>記録は無事です。スコアとデータは見られます</h2><small>${esc(ana.err)}</small></div>${Brain.prev() ? but('brainroll', '', '1つ前の頭脳（' + esc(Brain.prev().ver) + '）に戻す', 'btn p') : ''}${but('brainfix', '', '頭脳を入れ直す', 'btn')}` + askBtn;
     else if (!a) b = '<div class="empty">分析しています</div>';
-    else b = (a.issue ? '' : '<div class="con"><p>次の課題</p><h2>目立つ課題は見つかりませんでした</h2></div>') + con(a.issue, 'k', '次の課題') + '<div class="ls">' + con(a.try, '', '次のラウンドで試すこと') + con(a.good, '', '良かった点') + '</div>' + askBtn
+    else b = (a.issue ? '' : '<div class="con"><p>次の課題</p><h2>目立つ課題は見つかりませんでした</h2></div>') + con(a.issue, 'k', '次の課題') + '<div class="ls">' + con(a.try, '', '次のラウンドで試すこと') + con(a.good, '', '良かった点') + '</div>' + gainBox(a.gain) + askBtn
       + rank('得意なクラブ', a.clubs?.good) + rank('苦手なクラブ', a.clubs?.bad)
       + (a.practice.length ? '<h3>練習の優先順位' + tip('practice') + '</h3><div class="ls">' + a.practice.map((p, i) => `<details><summary><span class="n">${i + 1}</span><span>${ph(p.title)}<small>${ph(p.sub)}${p.few || a.few ? '　まだ参考程度' : ''}</small></span><em>根拠</em></summary><p>${ph(p.text)}</p><div class="evs">${evList(p.ev)}</div></details>`).join('') + '</div>' : '')
       + (a.details.length ? '<h3>くわしい数字' + tip('details') + '</h3><div class="ls">' + a.details.map(d => `<details class="d"><summary><span>${esc(d.title)}</span><em>見る</em></summary><div class="rows">${d.rows.map(r => `<span>${ph(r[0])}</span>${cell(r[1])}`).join('')}</div></details>`).join('') + '</div>' : '');
