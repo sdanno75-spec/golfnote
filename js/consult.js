@@ -30,6 +30,17 @@ const Consult = (() => {
     add('記録の決まり', ['グッドショットかどうかは、本人の感覚', (pd.length ? 'パットの距離は、打つ前のカップまでの目測（メートル）。入った割合に、OKにした打は入れていない。' : 'パットの距離は記録していない。') + '風、傾斜の向き、スイングの映像も記録していない', 'パットの「読み間違い」は曲がる向きを逆に読んだこと、「読みが甘い」は曲がり幅の見積もりが足りなかったこと、「OK」は最後の1打を入れたことにしたもの', '「出なかった」は、バンカーから出なかった打', '構えの向き（アライメント）は、目標に対して体が向いていた側']);
     return L.join('\n');
   }
-  return { ASK, text };
+  // 内蔵AI：頭脳が作った答えから、聞かれたことに合うものを選ぶ。通信はしない
+  const PLAN = { '練習メニュー': 'menu', '苦手の原因': 'cause', '攻め方': 'plan' };
+  function local(advice, kind, free) {
+    if (PLAN[kind]) return advice[PLAN[kind]];
+    const q = String(free || '').normalize('NFKC').toLowerCase(), hit = [];
+    // 当てはまった言葉が長い項目から3つまで。「7番」と「17番」のような取りちがえを避けるため、数字の続きは見ない
+    for (const t of advice.topics) { const n = Math.max(0, ...t.w.map(w => { const k = w.normalize('NFKC').toLowerCase(); for (let i = q.indexOf(k); i >= 0; i = q.indexOf(k, i + 1)) if (!(/^\d/.test(k) && /\d/.test(q[i - 1] || '')) && !(/\d$/.test(k) && /\d/.test(q[i + k.length] || ''))) return k.length; return 0; })); if (n) hit.push([n, t.t]); }
+    if (hit.length) return hit.sort((a, b) => b[0] - a[0]).slice(0, 3).map(x => x[1]).join('\n');
+    if (/練習|メニュー/.test(q)) return advice.menu; if (/原因|なぜ|苦手|どうして/.test(q)) return advice.cause; if (/攻め|戦略|作戦|マネジメント/.test(q)) return advice.plan;
+    return '## この聞き方には、まだ答えられません\n- 内蔵AIは、記録から計算して決まった形で答えます。文章の意味は読み取れません。\n- 「パット」「バンカー」「アプローチ」「7番」「スライス」「家でできる練習」のような言葉を入れて、聞いてみてください。\n- くわしい相談は、上で「Gemini」に切りかえると聞けます。';
+  }
+  return { ASK, text, local };
 })();
 if (typeof module !== 'undefined') module.exports = Consult;

@@ -1,5 +1,5 @@
 // 画面と入力の担当
-const APP_VERSION = '1.14.0'; // アプリの名前を変えるときは index.html と manifest.json も直す
+const APP_VERSION = '1.15.0'; // アプリの名前を変えるときは index.html と manifest.json も直す
 const APP_NAME = 'The 19th';
 {
 const MASTER = ['1W','3W','4W','5W','7W','9W','2U','3U','4U','5U','6U','4I','5I','6I','7I','8I','9I','PW','UW','SW','48°','50°','52°','54°','56°','58°','60°'];
@@ -24,7 +24,7 @@ const TIPS = {
   practice: ['優先順位の決め方', 'そのミスで何打くらい失ったかを見積もり、多い順に並べています。', '「まだ参考程度」は、数が少なく、たまたまの可能性があるものです。'],
   details: ['くわしい数字', ['番手選び', 'グッドショットだけで、設定キャリーが残り距離に足りていたかを比べる'], ['ミス', 'グッド以外の打と、OB・池'], '割合の右の数字は「当てはまった数／全体の数」です。'],
   sand: ['バンカーの入れ方', ['出なかった', '押すと1打と数え、同じ距離とクラブで次の打を用意します。出るまで、1打につき1回押すだけです'], ['ナイスアウト', 'うまく出た打。グッドショットとして数えます'], ['ショート・オーバーなど', '出たけれど、思った所に行かなかった打'], '打ち直しでクラブを替えたときは、下の「クラブ変更」を押します。'],
-  ask: ['AIに相談する', '「AIに聞く」を押すと、集計を文章にまとめてGoogleのAI「Gemini」に送り、答えをこの画面に出します。押したときだけ送ります。', '渡るのは、日付、スコア、集計、クラブの距離です。名前とコース名は入りません。', 'ClaudeやChatGPTに聞きたいときは、「渡す文章・ほかのAIアプリ」から渡せます。', '最後のやりとりは、圏外でも読み返せます。', 'AIの答えは、まちがうことがあります。試すかどうかは、自分の感覚と合わせて決めてください。'],
+  ask: ['AIに相談する', ['内蔵AI', 'このiPhoneの中だけで計算します。記録をどこにも送らず、圏外でも、鍵がなくても、すぐ答えます。決まった考え方で答えるので、自由な文章は苦手です'], ['Gemini', '集計を文章にまとめて、GoogleのAIに送ります。文章の意味まで読んで答えます。電波と鍵がいります'], 'Geminiに渡るのは、日付、スコア、集計、クラブの距離と、書いた相談です。押したときだけ送り、名前とコース名は入りません。', 'ClaudeやChatGPTに聞きたいときは、「渡す文章・ほかのAIアプリ」から渡せます。', '最後のやりとりは、圏外でも読み返せます。', 'AIの答えは、まちがうことがあります。試すかどうかは、自分の感覚と合わせて決めてください。'],
   res: ['当たりの入れ方', 'アライメント（構えの向き）のズレとOB・池は、当たりより先に押します。', '当たりを押すと、次へ進みます。'],
   sum: ['記録の直し方', '打やパットを押すと、そこだけ直せます。', 'パット数がちがうときは「パットを直す」を押します。'],
   putt: ['パットの振り返り方', ['読み間違い', '曲がる向きを、逆に読んだ'], ['読みが甘い', '向きは合っていたが、曲がり幅が足りなかった'], ['距離感ミス', '強すぎた、または弱すぎた'], ['インパクトミス', '芯を外した、押し出した、引っかけた'], ['アライメントミス', '構えた向きが、狙いより左・右にずれていた'], '当てはまるものが2つあるときは、大きいほうを1つ選びます。', '「グッドパット」は、狙いどおりに打てたパットです。入らなくても選べます。', '最後の1打は、カップインかOKを選びます。OKの1打も、パット数に入れておきます。'],
@@ -66,6 +66,15 @@ async function copyText(t, done) {
 let ai = { talk: [], busy: 0, err: null, more: '' }; // アプリの中での AI とのやりとり。busy は順番の番号（0 は待っていない）
 let aiNo = 0;
 const loadTalk = () => { const t = demo ? null : Store.get('aitalk'); ai = { talk: Array.isArray(t) ? t.filter(x => x && typeof x.text === 'string' && (x.who === 'me' || x.who === 'ai')) : [], busy: 0, err: null, more: '' }; };
+// だれに聞くか。選んでいなければ、鍵があるときは Gemini、ないときは内蔵AI
+const inner = () => set.aiMode ? set.aiMode === 'in' : !Store.get('aikey');
+// 内蔵AI：頭脳の答えを選んで出すだけ。通信しない
+function runLocal(kind, free) {
+  aiNo++; ai.busy = 0; ai.err = null; const a = ana.res?.advice;
+  if (!a) ai.err = ana.res ? { kind: 'brain', message: 'いまの頭脳は、相談に答えられません。頭脳を新しくしてください。' } : ana.err ? { kind: 'other', message: '頭脳が動いていないため、答えられません。分析の画面を開き直してください。' } : { kind: 'other', message: '計算の途中です。もう一度押してください。' };
+  else { ai.talk.push({ who: 'ai', text: Consult.local(a, kind, free), by: 'in' }); ai.more = ''; if (!demo && !Store.set('aitalk', ai.talk)) toast('答えを保存できませんでした'); }
+  toAnswer();
+}
 const toAnswer = () => setTimeout(() => (document.querySelector('.box.wait,.box.bad') || document.getElementById('lastq'))?.scrollIntoView({ block: ai.busy || ai.err ? 'center' : 'start' }), 0);
 async function runAi() {
   const no = ++aiNo, d = demo; ai.busy = no; ai.err = null; toAnswer();
@@ -236,13 +245,15 @@ const nav = {
   view: v => { const r = findR(v); if (r) open(r, false, 0, 'data'); },
   ev: v => { const [id, h] = v.split('|'), r = findR(id); if (r) open(r, false, +h, scr); },
   scope: v => { ana.scope = v; analyze(); },
-  aiask: () => { if (ai.busy) return; if (ask.kind === '自由に聞く' && !ask.free.trim()) return toast('聞きたいことを書いてください'); ai.talk = [{ who: 'me', text: askText(), show: ask.kind + (ask.free.trim() ? '：' + ask.free.trim() : '') }]; ai.more = ''; runAi(); },
-  aimore: () => { const t = ai.more.trim(); if (ai.busy) return; if (!t) return toast('聞きたいことを書いてください'); ai.talk.push({ who: 'me', text: t, show: t }); runAi(); },
+  aiask: () => { if (ai.busy) return; if (ask.kind === '自由に聞く' && !ask.free.trim()) return toast('聞きたいことを書いてください'); const free = inner() && ask.kind !== '自由に聞く' ? '' : ask.free.trim(); ai.talk = [{ who: 'me', text: askText(), show: ask.kind + (free ? '：' + free : ''), kind: ask.kind, free }]; ai.more = ''; if (inner()) runLocal(ask.kind, free); else runAi(); },
+  aimode: v => { if (ai.busy) return; set.aiMode = v; Store.saveSettings(set); ai.err = null; },
+  ailocal: () => { const t = ai.talk.at(-1); if (!ai.busy && t?.who === 'me') runLocal(t.kind || '自由に聞く', t.free ?? t.show); },
+  aimore: () => { const t = ai.more.trim(); if (ai.busy) return; if (!t) return toast('聞きたいことを書いてください'); ai.talk.push({ who: 'me', text: t, show: t, kind: '自由に聞く', free: t }); if (inner()) runLocal('自由に聞く', t); else runAi(); },
   airetry: () => { if (!ai.busy && ai.talk.at(-1)?.who === 'me') runAi(); },
   aistop: () => { aiNo++; ai.busy = 0; ai.err = { kind: 'stop', message: '止めました。' }; },
   aicopy: () => copyText(ai.talk.filter(t => t.who === 'ai').at(-1).text, 'コピーしました'),
   aiclear: () => { if (!demo) Store.del('aitalk'); ai = { talk: [], busy: 0, err: null, more: '' }; },
-  keysave: () => { const k = document.getElementById('aikey').value.trim(); if (!Ai.okKey(k)) return toast('鍵の形ではないようです。コピーし直して、貼り付けてください。', 5000); if (!Store.set('aikey', k)) return toast('保存できませんでした'); ai.err = null; scr = keyFrom; if (voice) voice.err = null; toast(keyFrom === 'talk' ? '鍵を保存しました。続けられます。' : '鍵を保存しました。「AIに聞く」を押せます。', 4000); },
+  keysave: () => { const k = document.getElementById('aikey').value.trim(); if (!Ai.okKey(k)) return toast('鍵の形ではないようです。コピーし直して、貼り付けてください。', 5000); if (!Store.set('aikey', k)) return toast('保存できませんでした'); ai.err = null; scr = keyFrom; if (voice) voice.err = null; toast(keyFrom === 'talk' ? '鍵を保存しました。続けられます。' : '鍵を保存しました。「Geminiに聞く」を押せます。', 4000); },
   keydel: () => { Store.del('aikey'); toast('このiPhoneから鍵を消しました。もう使わないときは、Googleのページでも消してください。', 6000); },
   askkind: v => { ask.kind = v; }, askcopy: copyAsk,
   asksend: async () => { try { await navigator.share({ text: askText() }); } catch (e) { if (e.name !== 'AbortError') copyAsk(); } },
@@ -258,7 +269,7 @@ const nav = {
   appup: () => { if (swWait) swWait.postMessage('skip'); }
 };
 async function putBrain(src) {
-  try { const v = await Brain.install(src); toast('頭脳を ' + v + ' にしました'); if (scr === 'ana') analyze(); }
+  try { const v = await Brain.install(src); toast('頭脳を ' + v + ' にしました'); if (scr === 'ana' || scr === 'ask') { if (scr === 'ask') ai.err = null; analyze(); } }
   catch (e) { toast('この頭脳には問題があったので、入れかえませんでした。今の頭脳を使い続けます。（' + e.message + '）', 7000); }
   draw();
 }
@@ -415,11 +426,11 @@ const S = {
   ask: () => {
     const key = Store.get('aikey'), last = ai.talk.at(-1);
     const talk = ai.talk.map((t, i) => t.who === 'ai' ? '<div class="box ans">' + Ai.html(t.text) + '</div>' : '<p class="q"' + (i === ai.talk.length - 1 || i === ai.talk.length - 2 ? ' id="lastq"' : '') + '>' + esc(t.show) + '</p>').join('');
-    const res = !(ai.talk.length || ai.busy || ai.err) ? '' : '<h3>AIの答え</h3>' + talk
+    const res = !(ai.talk.length || ai.busy || ai.err) ? '' : '<h3>' + (last?.by === 'in' ? '内蔵AIの答え' : 'AIの答え') + '</h3>' + talk
       + (ai.busy ? '<div class="box wait" role="status">考えています。長いと1分くらいかかります。</div>' + but('aistop', '', 'やめる', 'btn') : '')
-      + (ai.err ? '<div class="box bad" role="alert">' + esc(ai.err.message) + '</div>' + (ai.err.kind === 'key' ? but('go', 'key', '鍵を入れ直す', 'btn p') : but('airetry', '', 'もう一度聞く', 'btn p')) : '')
+      + (ai.err ? '<div class="box bad" role="alert">' + esc(ai.err.message) + '</div>' + (ai.err.kind === 'key' ? but('go', 'key', '鍵を入れ直す', 'btn p') : ai.err.kind === 'brain' ? (newBrain ? but('brainup', '', '頭脳を ' + esc(newBrain.ver) + ' に更新', 'btn p') : but('braincheck', '', '新しい頭脳があるか確認', 'btn p')) : inner() ? '' : but('airetry', '', 'もう一度聞く', 'btn p')) + (!inner() && last?.who === 'me' ? but('ailocal', '', '内蔵AIで答える', 'btn') : '') : '')
       + (last?.who === 'ai' && !ai.busy ? '<h3><label for="askmore">続けて聞く</label></h3><textarea id="askmore" rows="2" maxlength="1000" placeholder="例：家でできる練習はある？">' + esc(ai.more) + '</textarea><div class="acts">' + but('aimore', '', '続けて聞く', 'btn p') + but('aicopy', '', '答えをコピーする', 'btn') + but('aiclear', '', 'この答えを消す', 'btn') + '</div>' : '');
-    return head('AIに相談', 'ana') + `<div class="pg rd"><h3>何を聞きますか${tip('ask')}</h3><div class="seg two">${Object.keys(Consult.ASK).map(k => but('askkind', k, k, k === ask.kind ? 'on' : '')).join('')}</div><h3><label for="askfree">${ask.kind === '自由に聞く' ? '聞きたいこと' : '付け足したいこと（なくてもよい）'}</label></h3><textarea id="askfree" rows="3" maxlength="1000" placeholder="例：練習は週に1回、1時間くらい">${esc(ask.free)}</textarea><h3>渡す記録</h3><div class="seg two">${['最新', '全部'].map(x => but('scope', x, x === '最新' ? '最新のラウンド' : 'これまで全部', ana.scope === x ? 'on' : '')).join('')}</div><div class="acts">${ai.busy ? '' : key ? but('aiask', '', 'AIに聞く', 'btn p') : but('go', 'key', 'ここで答えを聞けるようにする', 'btn p')}</div>${res}<div class="ls"><details class="d"><summary><span>渡す文章・ほかのAIアプリ</span><em>見る</em></summary><div class="acts">${navigator.share ? but('asksend', '', 'ほかのAIアプリに渡す', 'btn') : ''}${but('askcopy', '', '文章をコピーする', 'btn')}</div><pre id="asktext">${esc(askText())}</pre></details></div>${key ? but('go', 'key', 'AIの鍵の設定', 'btn') : ''}</div>`;
+    return head('AIに相談', 'ana') + `<div class="pg rd"><h3>だれに聞きますか${tip('ask')}</h3><div class="seg two">${[['in', '内蔵AI'], ['gemini', 'Gemini']].map(x => but('aimode', x[0], x[1], (x[0] === 'in') === inner() ? 'on' : '')).join('')}</div><p class="note" style="margin-top:8px">${inner() ? 'この端末の中だけで計算します。圏外でも使えます。' : 'Googleに集計を送って、答えをもらいます。'}</p><h3>何を聞きますか</h3><div class="seg two">${Object.keys(Consult.ASK).map(k => but('askkind', k, k, k === ask.kind ? 'on' : '')).join('')}</div>${inner() && ask.kind !== '自由に聞く' ? '' : `<h3><label for="askfree">${ask.kind === '自由に聞く' ? '聞きたいこと' : '付け足したいこと（なくてもよい）'}</label></h3><textarea id="askfree" rows="3" maxlength="1000" placeholder="${inner() ? '例：7番アイアンのミスを減らしたい' : '例：練習は週に1回、1時間くらい'}">${esc(ask.free)}</textarea>`}<h3>使う記録</h3><div class="seg two">${['最新', '全部'].map(x => but('scope', x, x === '最新' ? '最新のラウンド' : 'これまで全部', ana.scope === x ? 'on' : '')).join('')}</div><div class="acts">${ai.busy ? '' : key || inner() ? but('aiask', '', inner() ? '内蔵AIに聞く' : 'Geminiに聞く', 'btn p') : but('go', 'key', 'Geminiの鍵を入れる', 'btn p')}</div>${res}<div class="ls"><details class="d"><summary><span>渡す文章・ほかのAIアプリ</span><em>見る</em></summary><div class="acts">${navigator.share ? but('asksend', '', 'ほかのAIアプリに渡す', 'btn') : ''}${but('askcopy', '', '文章をコピーする', 'btn')}</div><pre id="asktext">${esc(askText())}</pre></details></div>${key && !inner() ? but('go', 'key', 'AIの鍵の設定', 'btn') : ''}</div>`;
   },
   key: () => { const k = Store.get('aikey'); return head('AIの鍵', keyFrom) + `<div class="pg rd"><p class="note">鍵（APIキー）は、このアプリからGoogleのAI「Gemini」を使うための、自分専用の合言葉です。最初に1回だけ入れます。</p>${k ? '<div class="box">鍵は入っています（終わりの4文字 ' + esc(k.slice(-4)) + '）</div>' : ''}<h3>鍵の作り方</h3><div class="box"><ol><li>下のボタンでGoogleのページを開き、ログインします。</li><li>「APIキーを作成」（Create API key）を押します。</li><li>出てきた鍵をコピーして、この画面に戻ります。</li><li>下の欄に貼り付けて、「保存する」を押します。</li></ol></div><a class="btn a" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Googleの鍵のページを開く</a><h3><label for="aikey">鍵を貼り付ける</label></h3><input id="aikey" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="220"><div class="acts">${but('keysave', '', '保存する', 'btn p')}${k ? but('keydel', '', '鍵を消す', 'btn') : ''}</div><h3>知っておくこと</h3><div class="box"><ul><li>無料の範囲で使うには、Googleのページで支払いの設定をしないでください。</li><li>無料の範囲では、送った内容がGoogleのサービス改善に使われます。名前など、知られたくないことは書かないでください。</li><li>鍵は人に見せないでください。このiPhoneの中だけに保存し、バックアップにも入れません。</li></ul></div></div>`; },
   set: () => { const c = Brain.cur(), p = Brain.prev(); return head('設定') + `<div class="pg"><h3>バックアップ${tip('backup')}</h3><p class="note">${set.lastBackup ? '前回：' + new Date(set.lastBackup).toLocaleString('ja-JP') : 'まだ書き出していません。'}<br>アイコンを消すと、記録も消えます。</p>${but('backup', '', 'バックアップを書き出す', 'btn p')}${but('restore', '', 'バックアップから復元', 'btn')}${(x => x.length ? `<h3>消したラウンド（${x.length}）</h3><p class="note">消してから30日で、自動で完全に消えます。</p><div class="ls">${x.map(({ r }) => { const t = Stats.total(r.holes); return `<div class="tr"><span>${md(r.date)}<small>${esc(r.course)}　${t.n ? t.n + 'ホール ' + t.s + '打' : '途中'}</small></span>${but('untrash', r.id, '元に戻す')}</div>`; }).join('')}</div>${but('trashask', '', '今すぐ完全に消す', 'btn')}` : '')(Store.trash())}<h3>打ち方</h3><div class="seg two">${['左', '右'].map(v => but('hand', v, v + '打ち', set.hand === v ? 'on' : '')).join('')}</div><h3>パットの距離${tip('pdist')}</h3><div class="seg two">${[['1', '記録する'], ['', '記録しない']].map(v => but('puttdist', v[0], v[1], !!v[0] === (set.puttDist !== false) ? 'on' : '')).join('')}</div><h3>使うクラブ（${set.clubs.length}本）</h3><div class="clubs">${MASTER.map(x => but('clubt', x, x, set.clubs.includes(x) ? 'on' : '')).join('')}</div><h3>番手のキャリー${tip('carry')}</h3><div class="cy">${MASTER.filter(x => set.clubs.includes(x)).map((x, i) => `<label for="cy${i}"><span class="n">${x}</span><input type="number" inputmode="numeric" id="cy${i}" data-carry="${x}" value="${set.carry[x] ?? ''}" min="1" max="400"></label>`).join('')}</div><h3>頭脳${tip('brain')}</h3>${but('braincheck', '', '新しい頭脳があるか確認', 'btn')}${newBrain ? but('brainup', '', '頭脳を ' + esc(newBrain.ver) + ' に更新', 'btn p') : ''}${p ? but('brainroll', '', '1つ前（' + esc(p.ver) + '）に戻す', 'btn') : ''}${but('brainfile', '', 'ファイルから頭脳を入れる', 'btn')}<h3>見本データ${tip('demo')}</h3>${but('demo', 'data', '見本データで見てみる', 'btn')}<h3>版の番号</h3><div class="box"><dl><dt>アプリ</dt><dd>${APP_VERSION}</dd><dt>頭脳</dt><dd>${esc(c?.ver || 'なし')}</dd><dt>データ形式</dt><dd>${Store.FORMAT}</dd></dl></div></div>`; }
