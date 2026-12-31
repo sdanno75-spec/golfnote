@@ -42,6 +42,8 @@ const Consult = (() => {
     if (/練習|メニュー/.test(q)) return advice.menu; if (/原因|なぜ|苦手|どうして/.test(q)) return advice.cause; if (/攻め|戦略|作戦|マネジメント/.test(q)) return advice.plan;
     return '## この聞き方には、まだ答えられません\n- 内蔵AIは、記録から計算して決まった形で答えます。文章の意味は読み取れません。\n- 「パット」「バンカー」「アプローチ」「7番」「スライス」「家でできる練習」のような言葉を入れて、聞いてみてください。\n- くわしい相談は、上で「Gemini」に切りかえると聞けます。';
   }
-  return { ASK, text, local };
+  // 答えの中の [[?名前]] は「?」のしるし。コピーや Gemini に渡すときは外す
+  const plain = t => String(t).replace(/\[\[\?\w+\]\]/g, '');
+  return { ASK, text, local, plain };
 })();
 if (typeof module !== 'undefined') module.exports = Consult;

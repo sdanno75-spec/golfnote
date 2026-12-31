@@ -1,5 +1,5 @@
 // 画面と入力の担当
-const APP_VERSION = '1.17.0'; // アプリの名前を変えるときは index.html と manifest.json も直す
+const APP_VERSION = '1.18.0'; // アプリの名前を変えるときは index.html と manifest.json も直す
 const APP_NAME = 'The 19th';
 {
 const MASTER = ['1W','3W','4W','5W','7W','9W','2U','3U','4U','5U','6U','4I','5I','6I','7I','8I','9I','PW','UW','SW','48°','50°','52°','54°','56°','58°','60°'];
@@ -25,7 +25,7 @@ const TIPS = {
   practice: ['優先順位の決め方', '1打ごとの損得を足して、多く失っている順に並べています。目標のスコアで回る人と比べた、推定です。', '残り距離やライの未入力が多いときは、ミスの種類ごとの目安を使います。', '「85で回る人は○%」の数字は、ゴルフの計測機器 Shot Scope が集めたアマチュアの記録と、ブローディ教授の論文から取りました。「推定」は、近い数字から見積もったものです。', '「まだ参考程度」は、数が少なく、たまたまの可能性があるものです。'],
   details: ['くわしい数字', ['番手選び', 'グッドショットだけで、設定キャリーが残り距離に足りていたかを比べる'], ['ミス', 'グッド以外の打と、OB・池'], '割合の右の数字は「当てはまった数／全体の数」です。'],
   sand: ['バンカーの入れ方', ['出なかった', '押すと1打と数え、同じ距離とクラブで次の打を用意します。出るまで、1打につき1回押すだけです'], ['ナイスアウト', 'うまく出た打。グッドショットとして数えます'], ['ショート・オーバーなど', '出たけれど、思った所に行かなかった打'], '打ち直しでクラブを替えたときは、下の「クラブ変更」を押します。'],
-  ask: ['AIに相談する', ['内蔵AI', 'このiPhoneの中だけで計算します。記録をどこにも送らず、圏外でも、鍵がなくても、すぐ答えます。決まった考え方で答えるので、自由な文章は苦手です'], ['Gemini', '集計を文章にまとめて、GoogleのAIに送ります。文章の意味まで読んで答えます。電波と鍵がいります'], 'Geminiに渡るのは、日付、スコア、集計、クラブの距離と、書いた相談です。押したときだけ送り、名前とコース名は入りません。', 'ClaudeやChatGPTに聞きたいときは、「渡す文章・ほかのAIアプリ」から渡せます。', '最後のやりとりは、圏外でも読み返せます。', 'AIの答えは、まちがうことがあります。試すかどうかは、自分の感覚と合わせて決めてください。'],
+  ask: ['AIに相談する', ['内蔵AI', 'このiPhoneの中だけで計算します。記録をどこにも送らず、圏外でも、鍵がなくても、すぐ答えます。決まった考え方で答えるので、自由な文章は苦手です。答えの中の「?」を押すと、その助言の元になった研究や統計を見られます。「?」のない練習や直し方は、一般的な教え方です'], ['Gemini', '集計を文章にまとめて、GoogleのAIに送ります。文章の意味まで読んで答えます。電波と鍵がいります'], 'Geminiに渡るのは、日付、スコア、集計、クラブの距離と、書いた相談です。押したときだけ送り、名前とコース名は入りません。', 'ClaudeやChatGPTに聞きたいときは、「渡す文章・ほかのAIアプリ」から渡せます。', '最後のやりとりは、圏外でも読み返せます。', 'AIの答えは、まちがうことがあります。試すかどうかは、自分の感覚と合わせて決めてください。'],
   res: ['当たりの入れ方', 'アライメント（構えの向き）のズレとOB・池は、当たりより先に押します。', '当たりを押すと、次へ進みます。'],
   sum: ['記録の直し方', '打やパットを押すと、そこだけ直せます。', 'パット数がちがうときは「パットを直す」を押します。'],
   putt: ['パットの振り返り方', ['読み間違い', '曲がる向きを、逆に読んだ'], ['読みが甘い', '向きは合っていたが、曲がり幅が足りなかった'], ['距離感ミス', '強すぎた、または弱すぎた'], ['インパクトミス', '芯を外した、押し出した、引っかけた'], ['アライメントミス', '構えた向きが、狙いより左・右にずれていた'], '当てはまるものが2つあるときは、大きいほうを1つ選びます。', '「グッドパット」は、狙いどおりに打てたパットです。入らなくても選べます。', '最後の1打は、カップインかOKを選びます。OKの1打も、パット数に入れておきます。'],
@@ -43,6 +43,12 @@ const tip = k => `<button type="button" class="tp" data-a="tip" data-v="${k}" ar
 function showTip(k) {
   const [h, ...a] = TIPS[k], d = document.createElement('div'); d.className = 'pop'; d.dataset.a = 'untip'; d.setAttribute('role', 'dialog');
   d.innerHTML = `<div><h2>${h}</h2>${a.map(x => Array.isArray(x) ? `<p><b>${x[0]}</b>${ph(x[1])}</p>` : `<p>${ph(x)}</p>`).join('')}<button type="button" data-a="untip">閉じる</button></div>`; app.append(d); d.querySelector('button').focus({ preventScroll: true });
+}
+// 助言の「?」：答えと一緒に取ってある出どころを出す
+function showSrc(v) {
+  const [i, k] = v.split(':'), s = ai.talk[i]?.src?.[k]; if (!s) return;
+  const d = document.createElement('div'); d.className = 'pop'; d.dataset.a = 'untip'; d.setAttribute('role', 'dialog');
+  d.innerHTML = `<div><h2>${esc(s.t)}</h2>${s.p.map(x => `<p><b>${esc(x[0])}</b>${ph(x[1])}</p>`).join('')}<button type="button" data-a="untip">閉じる</button></div>`; app.append(d); d.querySelector('button').focus({ preventScroll: true });
 }
 const hideTip = () => document.querySelector('.pop')?.remove();
 // 言葉の途中で改行しないよう、切れ目にだけ改行の候補を入れる（CSS の .ph と組で使う）
@@ -73,17 +79,24 @@ const inner = () => set.aiMode ? set.aiMode === 'in' : !Store.get('aikey');
 function runLocal(kind, free) {
   aiNo++; ai.busy = 0; ai.err = null; const a = ana.res?.advice;
   if (!a) ai.err = ana.res ? { kind: 'brain', message: 'いまの頭脳は、相談に答えられません。頭脳を新しくしてください。' } : ana.err ? { kind: 'other', message: '頭脳が動いていないため、答えられません。分析の画面を開き直してください。' } : { kind: 'other', message: '計算の途中です。もう一度押してください。' };
-  else { ai.talk.push({ who: 'ai', text: Consult.local(a, kind, free), by: 'in' }); ai.more = ''; if (!demo && !Store.set('aitalk', ai.talk)) toast('答えを保存できませんでした'); }
+  else { ai.talk.push({ who: 'ai', text: Consult.local(a, kind, free), src: a.src, by: 'in' }); ai.more = ''; if (!demo && !Store.set('aitalk', ai.talk)) toast('答えを保存できませんでした'); }
   toAnswer();
 }
-const toAnswer = () => setTimeout(() => (document.querySelector('.box.wait,.box.bad') || document.getElementById('lastq'))?.scrollIntoView({ block: ai.busy || ai.err ? 'center' : 'start' }), 0);
+const toAnswer = () => setTimeout(() => (document.querySelector('.box.wait,.box.bad') || document.getElementById('lastq'))?.scrollIntoView({ block: (ai.busy && !ai.live) || ai.err ? 'center' : 'start' }), 0);
 async function runAi() {
-  const no = ++aiNo, d = demo; ai.busy = no; ai.err = null; toAnswer();
-  let out, err; try { out = await Ai.send(Store.get('aikey'), ai.talk); } catch (e) { err = e; }
+  const no = ++aiNo, d = demo, t0 = Date.now(); let first = 0, tick = 0; ai.busy = no; ai.err = null; ai.live = ''; ai.stop = new AbortController(); toAnswer();
+  // 書けた所から順に見せる。画面全体は書き直さず、答えの所だけを直す
+  const on = t => {
+    if (ai.busy !== no || d !== demo) return; const begin = !ai.live; ai.live = t; first ||= Date.now() - t0;
+    if (begin) { if (scr === 'ask') { draw(); toAnswer(); } return; }
+    if (!tick) tick = setTimeout(() => { tick = 0; const e = document.getElementById('live'); if (e && ai.busy === no) e.innerHTML = Ai.html(ai.live); }, 80);
+  };
+  let out, err; try { out = await Ai.send(Store.get('aikey'), ai.talk.map(({ src, ...t }) => ({ ...t, text: Consult.plain(t.text) })), undefined, { on, stop: ai.stop.signal }); } catch (e) { err = e; }
+  clearTimeout(tick);
   if (ai.busy !== no || d !== demo) return;          // やめたあと、または画面を移ったあとの返事は使わない
   ai.busy = 0; if (err) { if (!err.kind) console.error(err); ai.err = err.kind ? err : { kind: 'other', message: 'うまく動きませんでした。もう一度押してください。' }; }
-  else { ai.talk.push({ who: 'ai', text: out.text }); ai.more = ''; if (!demo && !Store.set('aitalk', ai.talk)) toast('答えを保存できませんでした'); }
-  if (scr === 'ask') { draw(); toAnswer(); } else if (!err) toast('AIの答えが届きました。「AIに相談」で見られます。', 5000);
+  else { ai.talk.push({ who: 'ai', text: out.text, sec: [first, Date.now() - t0].map(x => Math.round(x / 100) / 10) }); ai.more = ''; if (!demo && !Store.set('aitalk', ai.talk)) toast('答えを保存できませんでした'); }
+  if (scr === 'ask') { const p = document.querySelector('.pg'), y = p?.scrollTop; draw(); if (err) toAnswer(); else if (document.querySelector('.pg')) document.querySelector('.pg').scrollTop = y; } else if (!err) toast('AIの答えが届きました。「AIに相談」で見られます。', 5000);
 }
 
 // 見本モード：架空のラウンドを見るだけ。保存も変更もしない
@@ -251,8 +264,9 @@ const nav = {
   ailocal: () => { const t = ai.talk.at(-1); if (!ai.busy && t?.who === 'me') runLocal(t.kind || '自由に聞く', t.free ?? t.show); },
   aimore: () => { const t = ai.more.trim(); if (ai.busy) return; if (!t) return toast('聞きたいことを書いてください'); ai.talk.push({ who: 'me', text: t, show: t, kind: '自由に聞く', free: t }); if (inner()) runLocal('自由に聞く', t); else runAi(); },
   airetry: () => { if (!ai.busy && ai.talk.at(-1)?.who === 'me') runAi(); },
-  aistop: () => { aiNo++; ai.busy = 0; ai.err = { kind: 'stop', message: '止めました。' }; },
-  aicopy: () => copyText(ai.talk.filter(t => t.who === 'ai').at(-1).text, 'コピーしました'),
+  // やめる：書けた所まであれば、それを答えとして残す
+  aistop: () => { aiNo++; ai.busy = 0; ai.stop?.abort(); if (ai.live?.trim()) { ai.talk.push({ who: 'ai', text: ai.live.trim() + '\n\n（途中で止めました）' }); ai.live = ''; if (!demo) Store.set('aitalk', ai.talk); } else ai.err = { kind: 'stop', message: '止めました。' }; },
+  aicopy: () => copyText(Consult.plain(ai.talk.filter(t => t.who === 'ai').at(-1).text), 'コピーしました'),
   aiclear: () => { if (!demo) Store.del('aitalk'); ai = { talk: [], busy: 0, err: null, more: '' }; },
   keysave: () => { const k = document.getElementById('aikey').value.trim(); if (!Ai.okKey(k)) return toast('鍵の形ではないようです。コピーし直して、貼り付けてください。', 5000); if (!Store.set('aikey', k)) return toast('保存できませんでした'); ai.err = null; scr = keyFrom; if (voice) voice.err = null; toast(keyFrom === 'talk' ? '鍵を保存しました。続けられます。' : '鍵を保存しました。「Geminiに聞く」を押せます。', 4000); },
   keydel: () => { Store.del('aikey'); toast('このiPhoneから鍵を消しました。もう使わないときは、Googleのページでも消してください。', 6000); },
@@ -427,9 +441,9 @@ const S = {
   },
   ask: () => {
     const key = Store.get('aikey'), last = ai.talk.at(-1);
-    const talk = ai.talk.map((t, i) => t.who === 'ai' ? '<div class="box ans">' + Ai.html(t.text) + '</div>' : '<p class="q"' + (i === ai.talk.length - 1 || i === ai.talk.length - 2 ? ' id="lastq"' : '') + '>' + esc(t.show) + '</p>').join('');
+    const talk = ai.talk.map((t, i) => t.who === 'ai' ? '<div class="box ans">' + Ai.html(t.text, t.src, i) + '</div>' + (Array.isArray(t.sec) ? '<p class="note">書き始めまで' + +t.sec[0] + '秒、全部で' + +t.sec[1] + '秒</p>' : '') : '<p class="q"' + (i === ai.talk.length - 1 || i === ai.talk.length - 2 ? ' id="lastq"' : '') + '>' + esc(t.show) + '</p>').join('');
     const res = !(ai.talk.length || ai.busy || ai.err) ? '' : '<h3>' + (last?.by === 'in' ? '内蔵AIの答え' : 'AIの答え') + '</h3>' + talk
-      + (ai.busy ? '<div class="box wait" role="status">考えています。長いと1分くらいかかります。</div>' + but('aistop', '', 'やめる', 'btn') : '')
+      + (ai.busy ? (ai.live ? '<div class="box ans" id="live">' + Ai.html(ai.live) + '</div><p class="note" role="status">続きを書いています</p>' : '<div class="box wait" role="status">送りました。書けた所から順に出ます。</div>') + but('aistop', '', 'やめる', 'btn') : '')
       + (ai.err ? '<div class="box bad" role="alert">' + esc(ai.err.message) + '</div>' + (ai.err.kind === 'key' ? but('go', 'key', '鍵を入れ直す', 'btn p') : ai.err.kind === 'brain' ? (newBrain ? but('brainup', '', '頭脳を ' + esc(newBrain.ver) + ' に更新', 'btn p') : but('braincheck', '', '新しい頭脳があるか確認', 'btn p')) : inner() ? '' : but('airetry', '', 'もう一度聞く', 'btn p')) + (!inner() && last?.who === 'me' ? but('ailocal', '', '内蔵AIで答える', 'btn') : '') : '')
       + (last?.who === 'ai' && !ai.busy ? '<h3><label for="askmore">続けて聞く</label></h3><textarea id="askmore" rows="2" maxlength="1000" placeholder="例：家でできる練習はある？">' + esc(ai.more) + '</textarea><div class="acts">' + but('aimore', '', '続けて聞く', 'btn p') + but('aicopy', '', '答えをコピーする', 'btn') + but('aiclear', '', 'この答えを消す', 'btn') + '</div>' : '');
     return head('AIに相談', 'ana') + `<div class="pg rd"><h3>だれに聞きますか${tip('ask')}</h3><div class="seg two">${[['in', '内蔵AI'], ['gemini', 'Gemini']].map(x => but('aimode', x[0], x[1], (x[0] === 'in') === inner() ? 'on' : '')).join('')}</div><p class="note" style="margin-top:8px">${inner() ? 'この端末の中だけで計算します。圏外でも使えます。' : 'Googleに集計を送って、答えをもらいます。'}</p><h3>何を聞きますか</h3><div class="seg two">${Object.keys(Consult.ASK).map(k => but('askkind', k, k, k === ask.kind ? 'on' : '')).join('')}</div>${inner() && ask.kind !== '自由に聞く' ? '' : `<h3><label for="askfree">${ask.kind === '自由に聞く' ? '聞きたいこと' : '付け足したいこと（なくてもよい）'}</label></h3><textarea id="askfree" rows="3" maxlength="1000" placeholder="${inner() ? '例：7番アイアンのミスを減らしたい' : '例：練習は週に1回、1時間くらい'}">${esc(ask.free)}</textarea>`}<h3>使う記録</h3><div class="seg two">${['最新', '全部'].map(x => but('scope', x, x === '最新' ? '最新のラウンド' : 'これまで全部', ana.scope === x ? 'on' : '')).join('')}</div><div class="acts">${ai.busy ? '' : key || inner() ? but('aiask', '', inner() ? '内蔵AIに聞く' : 'Geminiに聞く', 'btn p') : but('go', 'key', 'Geminiの鍵を入れる', 'btn p')}</div>${res}<div class="ls"><details class="d"><summary><span>渡す文章・ほかのAIアプリ</span><em>見る</em></summary><div class="acts">${navigator.share ? but('asksend', '', 'ほかのAIアプリに渡す', 'btn') : ''}${but('askcopy', '', '文章をコピーする', 'btn')}</div><pre id="asktext">${esc(askText())}</pre></details></div>${key && !inner() ? but('go', 'key', 'AIの鍵の設定', 'btn') : ''}</div>`;
@@ -466,7 +480,7 @@ let lastStep = '', lastAt = 0;
 app.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; const a = b.dataset.a, v = b.dataset.v; document.querySelector('.toast')?.remove();
   // 説明の出し入れでは画面を作り直さない（開いている行を閉じないため）
-  if (a === 'tip') return showTip(v); if (a === 'untip') return hideTip();
+  if (a === 'tip') return showTip(v); if (a === 'untip') return hideTip(); if (a === 'src') return showSrc(v);
   // 画面が切りかわった直後の「二度押し」で、次の質問に答えてしまうのを防ぐ
   if (e.isTrusted && act[a] && lastStep !== '' && Date.now() - lastAt < 220 && a !== 'adj' && a !== 'al' && a !== 'ob' && a !== 'par') return;
   try {

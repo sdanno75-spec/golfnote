@@ -7,7 +7,7 @@
    ============================================================ */
 var GolfBrain = (function () {
   'use strict';
-  var VERSION = '2.1.0';
+  var VERSION = '2.2.0';
 
   /* ---------- 判定の基準値（ここだけ直せば、考え方を調整できます） ---------- */
   var K = {
@@ -184,6 +184,7 @@ var GolfBrain = (function () {
     var rows = [['ティーショット', 'tee', 'パー4・5の1打目'], ['100yより長い打', 'long', 'グリーンをねらう打など'], ['100y以内', 'near', 'アプローチとバンカー'], ['パット', 'putt', '']].map(function (r) { return { k: r[0], id: r[1], v: q(sum[r[1]]), n: num[r[1]], note: r[2] }; });
     if (Math.abs(q(sum.other)) >= 0.1) rows.push({ k: 'そのほか', id: 'other', v: q(sum.other), n: 0, note: '距離やライが未入力の打と、手直ししたペナルティ' });
     return { target: K.target, holes: n, rows: rows, own: q(own), goal: q(par), total: q(par - own), noPutt: holes.filter(function (x) { return x.pg != null && !x.pgKnown; }).length,
+      big: all.filter(function (x) { return x.sg != null && x.sg < -0.8; }).length, bigH: holes.filter(function (x) { return x.h.putts != null && (x.h.shots || []).length; }).length,
       worst: all.filter(function (x) { return x.sg != null && x.sg <= -0.8; }).sort(function (a, b) { return a.sg - b.sg; }).slice(0, 8).map(function (x) { return x.ev; }) };
   }
   // 損得の分かる打が7割以上あれば、その合計を「失った打数」にする。足りなければ、前からの目安を使う
@@ -337,6 +338,24 @@ var GolfBrain = (function () {
     'インパクトミス': { c: [['打つときに頭が動く', '打ったあと、カップを見るのを1秒がまんできるか'], ['振り幅が大きすぎる', '振り幅を小さくすると芯に当たるか']], d: '1mを、打ったあと頭を残したまま20球', g: '20球のうち17球入る' },
     'アライメントミス': { c: [['体を先に決めて、面をあとで合わせている', '構えたまま、面の向きをだれかに見てもらう']], d: 'ボールの線をねらいに合わせ、面、足の順に構えて1.5mを15球', g: '15球のうち10球入る' }
   };
+  /* ---------- 助言の出どころ ----------
+     答えの文の中の [[?名前]] が、画面では「?」になる。t＝題、p＝[見出し, 文]
+     ここに足して、文に S('名前') を付ければ、助言を増やせる */
+  var SRC = {
+    am: { t: '85で回る人の数字', p: [['分かったこと', 'ハンディキャップ別の、グリーンに乗る割合、3パットの割合、バンカーから出る割合です。'], ['だれの記録か', '計測機器 Shot Scope を使うアマチュア。50y以内だけは、ブローディ教授の2008年の論文からの推定です。'], ['確かさ', 'ふつう。人数は多いですが、機器を買うほど熱心な人の記録です。']] },
+    dist: { t: '寄せは、方向より距離', p: [['分かったこと', '20〜60yのアプローチとバンカーでは、距離のずれが、方向のずれのおよそ3倍ありました。'], ['だれの記録か', 'アマチュアを中心に130人以上、約500ラウンド（ブローディ、2008年）。'], ['確かさ', '高め。腕前がちがっても、アマチュアでは同じ形でした。']] },
+    near: { t: '短いパットの練習が先', p: [['分かったこと', '98〜120で回る人がパットで失っていた5.1打のうち、2.4打は1〜2mのパットでした。7mより長いパットは0.7打です。'], ['だれの記録か', '同じ論文の、スコアが98〜120の人たち（ブローディ、2008年）。ハンディ0の人と比べた数字です。'], ['確かさ', 'ふつう。あなたも同じとは限りません。パットの距離を入れると、自分の記録で確かめられます。']] },
+    low: { t: '外れるのは、低い側が多い', p: [['分かったこと', '1〜2mのパットの外れは、60%がカップの低い側でした。曲がりを少なく見すぎ、短く打つ人が多いためです。'], ['だれの記録か', 'スコアが98〜120の人たち（ブローディ、2008年）。'], ['確かさ', 'ふつう。']] },
+    eye: { t: '打つ前に、ボールの1点を見る', p: [['分かったこと', 'この見方を練習した人は、1ラウンドのパットが1.9打減りました。練習しなかった人は、変わりませんでした。'], ['だれの記録か', '平均ハンディ2.8の上級者22人（ヴァインほか、2011年）。'], ['確かさ', '低め。人数が少なく、上級者だけの結果です。お金も時間もかからないので、試す価値はあります。']] },
+    wood: { t: 'ラフより、林がこわい', p: [['分かったこと', '残り150yからの平均打数は、フェアウェイより、ラフが0.2打、林などの打ちにくい所が0.9打多くなります。'], ['だれの記録か', 'PGAツアーの800万打以上（ブローディ、2011年）。'], ['確かさ', 'ツアーの数字としては高い。アマチュアでは、差の大きさが変わります。']] },
+    close: { t: '届かないときは、近くまで', p: [['分かったこと', 'フェアウェイからの平均打数は、残り40yで2.60、100yで2.80。近いほど少なくなりました。バンカーに入ると、50yでも2.92です。'], ['だれの記録か', 'PGAツアーの800万打以上（ブローディ、2011年）。'], ['確かさ', 'ツアーの数字としては高い。中途半端な距離が苦手な人には、当てはまらないことがあります。']] },
+    fit: { t: '外すのは、手前が多い', p: [['分かったこと', 'どの腕前の人も、奥より手前に外すほうがずっと多くなりました。ハンディ25の人は、150yから手前が63%、奥が4%です。'], ['だれの記録か', '計測機器 Shot Scope を使うアマチュア（Golf Monthly、2026年）。'], ['確かさ', '高め。ただし、手前になる理由は、番手のほかに当たりそこねもあります。']] },
+    big: { t: '大きな失敗の数', p: [['分かったこと', '1打で0.8打より多く損をした打の数は、スコアとほぼ決まった関係がありました。式に入れると、101の人は1ラウンドに7回、85の人は3回です。'], ['だれの記録か', 'プロからアマチュアまで130人以上（ブローディ、2008年）。パットは入れていません。'], ['確かさ', 'ふつう。論文とこのアプリでは、比べる相手が少しちがうので、目安です。']] },
+    rout: { t: '打つ前の手順を決める', p: [['分かったこと', '打つ前にいつも同じことをする人は、成績が良くなりました。緊張する場面でも、効果がありました。'], ['だれの記録か', '15種目、800人の研究をまとめたもの（ルプレヒトほか、2021年）。ゴルフだけではありません。'], ['確かさ', '高め。手順の中身は、どれでも大きな差はありませんでした。']] },
+    mix: { t: '距離や番手を混ぜて練習する', p: [['分かったこと', '順番を混ぜて練習した人は、練習中はうまくいかなくても、1週間後のパットが正確でした。'], ['だれの記録か', 'ゴルフを始めたばかりの人の、パットの実験（2017年）。'], ['確かさ', 'ふつう。初心者のパットの結果で、ショットでも同じとは限りません。まず同じ距離で形を作ってから混ぜてください。']] }
+  };
+  function S(k) { return '[[?' + k + ']]'; }
+
   function advise(c) {
     var P = function (a, b) { return a + '/' + b + '（' + pct(a, b) + '）'; }, Q = function (a, b) { return a + '打（' + pct(a, b) + '）'; }, key = function (s) { return String(s || '').split(' ')[0]; };
     var why = function (t) { return t.type === 'putt' ? WHYP[key(t.miss)] : t.type === 'sand' ? WHY['出なかった'] : WHY[t.miss]; };
@@ -349,17 +368,22 @@ var GolfBrain = (function () {
     };
     var share = [['50%', '半分'], ['30%', '3割'], ['20%', '2割']], few = c.few ? '- 記録が' + c.nR + 'ラウンドなので、まだ参考程度です。' : '';
     var join = function (a) { return a.filter(function (x) { return x !== '' && x != null && x !== false; }).join('\n'); };
+    var am = function (t) { return /で回る人は/.test(t.text) ? S('am') : ''; };
+    // 練習のコツ（出どころつき）
+    var knack = function (t) { return t.type === 'short' ? '- **コツ**：左右のずれより、止まる距離をそろえることを先に。' + S('dist') : t.type === 'putt' ? (key(t.miss) === 'インパクトミス' ? '- **コツ**：ボールの後ろ側の1点を2〜3秒見てから打つ。' + S('eye') : '- **コツ**：長いパットだけでなく、1〜2mも10球まぜる。' + S('near')) : t.club === '1W' ? '- **コツ**：林に見立てた側を決め、そちらにだけは行かないように打つ。' + S('wood') : ''; };
+    var bigR = c.gain && c.gain.bigH >= 9 ? (c.gain.big / c.gain.bigH * 18).toFixed(1) : '', bigG = Math.max(0, 0.24 * K.target - 17.1).toFixed(1);
+    var bigL = bigR ? '- 1打で0.8打より多く損をした「大きな失敗」は、1ラウンドに' + bigR + '回。' + K.target + 'で回る人の目安は' + bigG + '回です。' + S('big') : '';
     var miss = function (l) { return topKey(l.filter(function (x) { return x.bad; }), function (x) { return x.s.res && x.s.res !== 'グッド' ? x.s.res : x.s.ob ? 'OB・池' : null; }); };
 
     // 練習メニュー：失った打数の多い順に、時間を多く配る
-    var menu = c.bad.length ? join([few].concat(c.bad.map(function (t, i) { var d = drill(t); return join(['## ' + (i + 1) + '. ' + t.title, '- **なぜ先に**：' + t.sub + '。' + t.text, '- **やり方**：' + d.d, '- **できた目安**：' + d.g, '- **時間**：練習の' + share[i][1], t.n < K.fewShots ? '- 数が少ないので、たまたまの可能性があります。' : '']); }), ['## コースで試すこと', '- ' + c.bad[0].tip]))
+    var menu = c.bad.length ? join([few].concat(c.bad.map(function (t, i) { var d = drill(t); return join(['## ' + (i + 1) + '. ' + t.title, '- **なぜ先に**：' + t.sub + '。' + t.text + am(t), '- **やり方**：' + d.d, knack(t), '- **できた目安**：' + d.g, '- **時間**：練習の' + share[i][1], t.n < K.fewShots ? '- 数が少ないので、たまたまの可能性があります。' : '']); }), ['## 練習の順番', '- 形ができてきたら、1球ごとに距離や番手を変える。' + S('mix'), '## コースで試すこと', '- ' + c.bad[0].tip]))
       : join([few, '## 大きな課題は見つかっていません', '- 今の記録では、目立って打数を失っている所がありません。', '- 迷ったら、80y以内に半分、パットに3割、フルショットに2割を配ってください。']);
 
     // 苦手の原因：記録から言えることと、一般に考えられる原因を分けて書く
     var cs = c.bad.filter(function (t) { return why(t); });
     var cause = join([few].concat(cs.length ? cs.map(function (t) {
       var same = t.club ? c.all.filter(function (x) { return x.bad && x.s.club === t.club && !isShort(x); }) : [], al = same.filter(function (x) { return x.s.al; }).length, aft = same.filter(function (x) { return x.prev && (x.prev.ob || (x.prev.res && x.prev.res !== 'グッド')); }).length;
-      return join(['## ' + t.title, '- **記録から言えること**：' + t.sub + '。' + t.text, same.length >= 4 && al / same.length >= .3 ? '- ミスした' + same.length + '打のうち' + al + '打で、構えの向きもずれています。先に向きを直すと減るかもしれません。' : '', same.length >= 4 && aft / same.length >= .5 ? '- ミスした' + same.length + '打のうち' + aft + '打は、前の打もミスでした。難しい場所や、あせりの影響かもしれません。' : ''].concat(why(t).c.map(function (x, i) { return (i + 1) + '. **考えられる原因**：' + x[0] + '。**確かめ方**：' + x[1]; })));
+      return join(['## ' + t.title, '- **記録から言えること**：' + t.sub + '。' + t.text + am(t), t.type === 'putt' ? '- 曲がるパットの外れは、カップの低い側が多くなりがちです。自分はどちら側かを、次に見てください。' + S('low') : '', same.length >= 4 && al / same.length >= .3 ? '- ミスした' + same.length + '打のうち' + al + '打で、構えの向きもずれています。先に向きを直すと減るかもしれません。' : '', same.length >= 4 && aft / same.length >= .5 ? '- ミスした' + same.length + '打のうち' + aft + '打は、前の打もミスでした。難しい場所や、あせりの影響かもしれません。' : ''].concat(why(t).c.map(function (x, i) { return (i + 1) + '. **考えられる原因**：' + x[0] + '。**確かめ方**：' + x[1]; })));
     }).concat(['## 読み方', '- 原因は、そのミスで一般によくあるものです。あなたの振りを見て決めたものではありません。上から順に確かめてください。']) : ['## 原因を言えるほどのミスは、まだ集まっていません', '- 当たりの種類を入れた打が増えると、答えられるようになります。']));
 
     // 攻め方
@@ -367,22 +391,30 @@ var GolfBrain = (function () {
     var alt = tk.filter(function (k) { return k !== m && tg[k].length >= K.betterShots && good(tg[k]) / tg[k].length - good(tg[m]) / tg[m].length >= K.better; })[0];
     if (!alt && m) alt = c.clubs.good.map(function (x) { return x.club; }).filter(function (k) { return /^[3-7][WU]$/.test(k) && k !== m; })[0];
     var tl = m ? ['- ' + m + 'は' + tg[m].length + '打のうち、グッドは' + Q(good(tg[m]), tg[m].length) + (ob(tg[m]) ? '、OB・池が' + ob(tg[m]) + '回' : '') + '。', good(tg[m]) / tg[m].length < .5 || ob(tg[m]) / tg[m].length >= .08 ? (alt ? '- せまいホールは、' + alt + 'で打つ。' : '- せまいホールは、OBのない側の端をねらう。飛ばすより、次が打てる所を選ぶ。') : '- ふだんどおり' + m + 'で、広い側をねらう。'] : ['- ティーショットの記録が、まだありません。広い側をねらってください。'];
+    var wd = c.all.filter(function (x) { return x.s.lie === '林・悪いライ' && x.prev && x.prev.lie === 'ティー'; }).length;
+    tl.push('- ' + (wd && tee.length ? 'ティーショットの次が林だったのは' + wd + '回。' : '') + 'ラフの損は小さく、林の損は大きい。迷ったら、林のない側をねらう。' + S('wood'));
     var bands = K.bands.map(function (b) { var l = c.all.filter(function (x) { return isShort(x) && !isSand(x) && x.s.d >= b.from && x.s.d <= b.to && x.h.putts != null; }), on = l.filter(function (x) { return x.on; }).length; return { b: b, n: l.length, on: on, r: l.length ? on / l.length : 0 }; }).filter(function (x) { return x.n >= K.ignoreShots; });
     var lay = bands.filter(function (x) { return x.b.from > 30 && x.n >= K.fewShots; }).sort(function (a, b) { return b.r - a.r; })[0], sg = group(c.all.filter(function (x) { return isShort(x) && !isSand(x) && x.s.d <= 80 && x.s.club && x.h.putts != null; }), function (x) { return x.s.club; });
     var sr = function (k) { return sg[k].filter(function (x) { return x.on; }).length / sg[k].length; }, sc = Object.keys(sg).filter(function (k) { return sg[k].length >= K.betterShots; }).sort(function (a, b) { return sr(b) - sr(a); });
     var cc = c.cc, three = c.holes.filter(function (x) { return x.h.putts >= 3; }), fd = three.map(function (x) { return x.h.puttD && x.h.puttD[0]; }).filter(function (d) { return typeof d === 'number' && d > 0; }), fa = fd.length ? Math.round(fd.reduce(function (t, d) { return t + d; }, 0) / fd.length) : 0, done = c.holes.filter(function (x) { return x.h.putts != null; }).length;
     var after = c.all.filter(function (x) { return x.known && x.prev && (x.prev.ob || (x.prev.res && x.prev.res !== 'グッド')); }), ab = after.filter(function (x) { return x.bad; }).length;
-    var pl = { tee: tl, green: ['- キャリーで届く番手を持つ。' + (cc.small.length + cc.fit.length ? '届く番手では' + P(cc.onF, cc.fit.length) + '、足りない番手では' + P(cc.onS, cc.small.length) + '乗っています。' + (cc.fit.length && cc.small.length && cc.onF / cc.fit.length - cc.onS / cc.small.length < K.better ? '今の記録では、はっきりした差はまだ出ていません。' : '') : ''), '- ピンではなく、グリーンの真ん中をねらう。'],
-      miss: ['- 1回ミスしたら、パーオンをあきらめてボギーオンに切りかえる。', after.length >= K.betterShots ? '- ミスの次の打は、' + P(ab, after.length) + 'でまたミスしています。' + (ab / after.length >= .45 ? '次の1打は、いちばん自信のある番手で。' : '') : '', lay ? '- 届かないときは、残り' + lay.b.from + '〜' + lay.b.to + 'yを残す。この距離は' + P(lay.on, lay.n) + '乗っています。' : ''],
-      near: [sc.length ? '- 80y以内で、いちばん乗っているのは' + sc[0] + '（' + sg[sc[0]].length + '打のうち' + pct(Math.round(sr(sc[0]) * sg[sc[0]].length), sg[sc[0]].length) + '）。迷ったらこれ。' : '- 迷ったら、転がせる番手を選ぶ。', '- まず乗せる。カップに寄せるのは、その次。'],
-      putt: ['- ' + (fa ? fa + 'm以上は' : '長いパットは') + '入れにいかず、カップの周り1mに止める。', done ? '- 3パットは、' + done + 'ホールのうち' + three.length + 'ホール。' + (fa ? '1回目の平均は' + fa + 'mでした。' : '') : ''] };
+    var pl = { tee: tl, green: ['- キャリーで届く番手を持つ。' + (cc.small.length + cc.fit.length ? '届く番手では' + P(cc.onF, cc.fit.length) + '、足りない番手では' + P(cc.onS, cc.small.length) + '乗っています。' + (cc.fit.length && cc.small.length && cc.onF / cc.fit.length - cc.onS / cc.small.length < K.better ? '今の記録では、はっきりした差はまだ出ていません。' : '') : ''), '- アマチュアは、奥より手前に外すほうがずっと多い。番手に迷ったら、大きいほうを持つ。' + S('fit'), '- ピンではなく、グリーンの真ん中をねらう。'],
+      miss: ['- 1回ミスしたら、パーオンをあきらめてボギーオンに切りかえる。', after.length >= K.betterShots ? '- ミスの次の打は、' + P(ab, after.length) + 'でまたミスしています。' + (ab / after.length >= .45 ? '次の1打は、いちばん自信のある番手で。' : '') : '', lay ? '- 届かないときは、残り' + lay.b.from + '〜' + lay.b.to + 'yを残す。この距離は' + P(lay.on, lay.n) + '乗っています。' : '- 届かないときは、バンカーをさけて、グリーンの近くまで運ぶ。' + S('close'), bigL, '- 次の1打も、いつもと同じ手順で入る（後ろに立つ、素振りを1回、など）。' + S('rout')],
+      near: [sc.length ? '- 80y以内で、いちばん乗っているのは' + sc[0] + '（' + sg[sc[0]].length + '打のうち' + pct(Math.round(sr(sc[0]) * sg[sc[0]].length), sg[sc[0]].length) + '）。迷ったらこれ。' : '- 迷ったら、転がせる番手を選ぶ。', '- まず乗せる。カップに寄せるのは、その次。', '- ねらう向きより、どこに落とすかを先に決める。' + S('dist')],
+      putt: ['- ' + (fa ? fa + 'm以上は' : '長いパットは') + '入れにいかず、カップの周り1mに止める。', done ? '- 3パットは、' + done + 'ホールのうち' + three.length + 'ホール。' + (fa ? '1回目の平均は' + fa + 'mでした。' : '') : '', '- 曲がるときは、思ったより多めに見る。' + S('low')] };
     var plan = join([few, '## ティーショット'].concat(pl.tee, ['## グリーンをねらう打'], pl.green, ['## ミスしたあと'], pl.miss, ['## 80y以内'], pl.near, ['## パット'], pl.putt, c.bad.length ? ['## 次のラウンドで1つだけ守るなら', '- ' + c.bad[0].tip] : []));
 
     // 自由に聞く：言葉で項目を選ぶ。w＝きっかけの言葉、t＝答え
     var T = [], add = function (w, h, l) { var t = join(l); if (t) T.push({ w: w, t: '## ' + h + '\n' + t }); };
-    var of = function (type) { return c.th.filter(function (t) { return t.type === type; }).sort(function (a, b) { return b.loss - a.loss; })[0]; }, brief = function (t) { if (!t) return []; var d = drill(t); return ['- **記録**：' + t.sub + '。' + t.text, '- **練習**：' + d.d, '- **目安**：' + d.g]; };
+    var of = function (type) { return c.th.filter(function (t) { return t.type === type; }).sort(function (a, b) { return b.loss - a.loss; })[0]; }, brief = function (t) { if (!t) return []; var d = drill(t); return ['- **記録**：' + t.sub + '。' + t.text + am(t), '- **練習**：' + d.d, '- **目安**：' + d.g]; };
+    var eye = '- **見る所**：カップを見るのは3回まで。最後にボールの後ろ側の1点を2〜3秒見て、当たるまで目を離さない。' + S('eye'), nearP = '- **先にやる距離**：1〜2m。長いパットより、ここで失う人が多い。' + S('near');
     var pa = puttList(c.holes.filter(function (x) { return x.h.putts != null; })), pm = topKey(pa.filter(function (x) { return !x.good; }), function (x) { return x.k; });
-    add(['パット', 'パター', 'グリーン上', '距離感'], 'パット', pl.putt.concat(pm ? ['- いちばん多いミスは' + pm.k + '（' + pa.length + '回のうち' + pm.n + '回）。', '- **練習**：' + (WHYP[pm.k] || WHYP['距離感ミス']).d, '- **目安**：' + (WHYP[pm.k] || WHYP['距離感ミス']).g] : ['- **練習**：' + WHYP['距離感ミス'].d]));
+    add(['パット', 'パター', 'グリーン上', '距離感'], 'パット', pl.putt.concat(pm ? ['- いちばん多いミスは' + pm.k + '（' + pa.length + '回のうち' + pm.n + '回）。', '- **練習**：' + (WHYP[pm.k] || WHYP['距離感ミス']).d, '- **目安**：' + (WHYP[pm.k] || WHYP['距離感ミス']).g] : ['- **練習**：' + WHYP['距離感ミス'].d]).concat([nearP, eye]));
+    add(['手順', 'ルーティン', '緊張', 'プレッシャー', '本番', 'メンタル'], '打つ前の手順', ['- 打つ前にすることを決め、毎回同じ順にする。中身は簡単でよい。' + S('rout'), '- **例**：後ろに立って落とす所を決める、素振りを1回、構えたら3秒以内に打つ。', '- **練習**：練習場でも、最後の10球だけは同じ手順で打つ。']);
+    add(['練習場', '打ちっぱなし', '練習のしかた', '練習の仕方', '練習方法'], '練習場での打ち方', ['- 前半は、同じ番手と距離で形を作る。', '- 後半は、1球ごとに距離や番手を変える。その場ではミスが増えても、後に残りやすい。' + S('mix'), '- 最後の10球は、コースのつもりで1球ずつ番手とねらいを変える。', c.bad.length ? '- いま先に練習するのは「' + c.bad[0].title + '」です。' : '']);
+    add(['林', '木の', 'ラフ', 'フェアウェイ'], 'ラフと林', [tl[tl.length - 1], '- ティーショットは、フェアウェイの真ん中より「林に入らない」を目標にする。']);
+    add(['大たたき', '大叩き', '大きな失敗', '大きなミス', '安定'], '大きな失敗をへらす', [bigL || '- 残り距離とライの記録が9ホール分たまると、大きな失敗の数を出せます。', '- 分析の画面の「損が大きかった打」で、どの打だったかを見られます。', '- ミスの後は、1つ欲ばらない所をねらう。取り返そうとすると、続けて失いやすい。']);
+    add(['刻', 'きざ', 'レイアップ', '届かない'], '届かないとき', [lay ? '- あなたは、残り' + lay.b.from + '〜' + lay.b.to + 'yで' + P(lay.on, lay.n) + '乗っています。' : '', '- 好きな距離に大きな差がなければ、バンカーをさけて、近くまで運ぶほうが有利です。' + S('close')]);
     add(['バンカー', '砂'], 'バンカー', (of('sand') ? brief(of('sand')) : ['- バンカーの記録は、まだ3回分ありません。', '- **練習**：' + WHY['出なかった'].d]).concat(['- コースでは、' + TRY['出なかった'] + '。']));
     add(['アプローチ', '寄せ', '80y', '50y', '30y', '80ヤード', '50ヤード', '30ヤード', 'ウェッジ'], '80y以内', pl.near.concat(brief(of('short'))));
     add(['ドライバー', 'ティーショット', 'ティー', '1w'], 'ティーショット', pl.tee);
@@ -400,7 +432,7 @@ var GolfBrain = (function () {
       add(a, k + 'の記録', ['- ' + l.length + '打のうち、グッドは' + Q(good(l), l.length) + '。' + (ms ? '多いミスは' + ms.k + '（' + ms.n + '打）。' : ''), w ? '- **まず確かめる**：' + w.c[0][1] : '', w ? '- **練習**：' + w.d : '', l.length < K.fewShots ? '- 数が少ないので、参考程度です。' : '']); });
     var mg = group(c.all.filter(function (x) { return x.s.res && WHY[x.s.res]; }), function (x) { return x.s.res; });
     Object.keys(WHY).forEach(function (k) { if (k === 'その他ミス') return; var l = mg[k] || [], q = topKey(l, function (x) { return x.s.club; }), w = WHY[k]; add([k.toLowerCase()].concat(k === '出なかった' ? ['出ない'] : k === 'ダフリ' ? ['ダフる', 'ダフっ'] : []), k, [l.length ? '- ' + c.nR + 'ラウンドで' + l.length + '回。' + (q ? 'いちばん多いのは' + q.k + '（' + q.n + '回）。' : '') : '- このミスの記録はありません。'].concat(w.c.map(function (x, i) { return (i + 1) + '. **考えられる原因**：' + x[0] + '。**確かめ方**：' + x[1]; }), ['- **練習**：' + w.d, '- **目安**：' + w.g])); });
-    return { menu: menu, cause: cause, plan: plan, topics: T };
+    return { menu: menu, cause: cause, plan: plan, topics: T, src: SRC };
   }
 
   function analyze(input) {
