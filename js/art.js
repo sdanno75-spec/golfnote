@@ -40,6 +40,7 @@ const SAND_ICON=sv('0 0 46 46','<path d="M3 18H12Q16 40 30 38T43 18" fill="none"
 // パットの反省（上から見た絵。[記録する名前, 絵, ボタンの文字]）。点線＝正しい道、赤＝実際
 const cup='<circle cx="50" cy="11" r="7" fill="#18210f"/>',way=d=>'<path d="'+d+'" stroke="#9a9078" stroke-width="2.5" stroke-dasharray="3 5" fill="none"/>';
 const face0=a=>'<g transform="rotate('+a+' 50 46)"><path d="M36 53H64" stroke="#565c48" stroke-width="6" stroke-linecap="round"/>'+line('M50 44V20M43 27L50 19L57 27')+'</g>';
+const MIC=sv('0 0 20 20','<rect x="7" y="2" width="6" height="10" rx="3" fill="currentColor"/><path d="M4 9.5a6 6 0 0 0 12 0M10 15.5V18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>');
 const PUTT_MISS=[
 ['読み間違い',cup+way('M50 54C76 42 74 20 57 13')+line('M50 54C58 40 74 28 90 20')+b(50,54)],
 ['読みが甘い',cup+way('M50 54C78 42 76 18 57 12')+line('M50 54C60 38 52 22 32 10')+b(50,54)],

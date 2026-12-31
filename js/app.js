@@ -1,5 +1,5 @@
 // 画面と入力の担当
-const APP_VERSION = '1.12.0'; // アプリの名前を変えるときは index.html と manifest.json も直す
+const APP_VERSION = '1.13.0'; // アプリの名前を変えるときは index.html と manifest.json も直す
 const APP_NAME = 'The 19th';
 {
 const MASTER = ['1W','3W','4W','5W','7W','9W','2U','3U','4U','5U','6U','4I','5I','6I','7I','8I','9I','PW','UW','SW','48°','50°','52°','54°','56°','58°','60°'];
@@ -28,6 +28,7 @@ const TIPS = {
   res: ['当たりの入れ方', 'アライメント（構えの向き）のズレとOB・池は、当たりより先に押します。', '当たりを押すと、次へ進みます。'],
   sum: ['記録の直し方', '打やパットを押すと、そこだけ直せます。', 'パット数がちがうときは「パットを直す」を押します。'],
   putt: ['パットの振り返り方', ['読み間違い', '曲がる向きを、逆に読んだ'], ['読みが甘い', '向きは合っていたが、曲がり幅が足りなかった'], ['距離感ミス', '強すぎた、または弱すぎた'], ['インパクトミス', '芯を外した、押し出した、引っかけた'], ['アライメントミス', '構えた向きが、狙いより左・右にずれていた'], '当てはまるものが2つあるときは、大きいほうを1つ選びます。', '「グッドパット」は、狙いどおりに打てたパットです。入らなくても選べます。', '最後の1打は、カップインかOKを選びます。OKの1打も、パット数に入れておきます。'],
+  talk: ['話して入れる', '1ホール分を、打った順にまとめて話します。クラブ、残り距離、ボールの場所、当たり、パットの順だと伝わりやすくなります。', '話せるのは、キーボードのマイクです。キーボードを英語にしていると、うまく聞き取れません。', '「記録の形にする」を押すと、文章とホールの距離、使うクラブをGoogleのAI「Gemini」に送ります。押したときだけ送ります。', '圏外では記録の形にできません。文章は残るので、電波のある所で続けられます。', '保存を押すまで、記録には入りません。保存したあとも「1つ戻す」で元に戻せます。'],
   puttm: ['パットのミスの見方', '最後の1打（カップイン・OK）より前のパットのうち、振り返りを入れたものだけを数えています。', ['グッド率', '振り返ったパットのうち、グッドパットの割合'], ['1回目', 'その回数のうち、最初のパットで出た回数'], '行を押すと、新しい順に12件まで出ます。'],
   edit: ['コースの入れ方', 'スコアカードの数字を入れます。パーは押すと 3・4・5 と変わります。', '入れるたびに保存されます。'],
   backup: ['バックアップ', '記録は、このiPhoneの中だけにあります。ホーム画面のアイコンを消すと記録も消えるので、消す前に必ず書き出してください。', 'Safariのままで使うと、しばらく使わない間に記録が消えることがあります。共有ボタンの「ホーム画面に追加」から使ってください。'],
@@ -77,6 +78,18 @@ async function runAi() {
 let demo = null, want = 'data'; // want＝見本を開いたら、どちらの画面を出すか
 const pool = () => demo || Store.rounds().filter(r => r.endedAt);
 const findR = id => demo ? demo.find(r => r.id === id) : Store.round(id);
+
+// 話して入れる（1ホール分）。say＝文章は h.talk に残す。d＝AIが直した下書き（保存を押すまで記録に入れない）
+let voice = null, voiceNo = 0, keyFrom = 'ask';
+const waiting = h => !!h.talk && !h.talkDone;
+const voiceCtx = h => ({ par: h.par, yd: firstD(h), hand: R.hand, clubs: set.clubs, all: MASTER, had: voice.redo ? [] : h.shots });
+async function runVoice() {
+  const h = hole(), v = voice, no = ++voiceNo, ctx = voiceCtx(h); v.busy = true; v.err = null;
+  let d, err; try { d = Voice.parse((await Ai.send(Store.get('aikey'), [{ who: 'me', text: Voice.prompt(h.talk, ctx) }], undefined, { rule: Voice.RULE, wait: 45 })).text, ctx); if (!d.shots.length && d.putts == null) throw Error('空'); } catch (e) { err = e; }
+  if (voice !== v || no !== voiceNo) return;   // やめたあとの返事は使わない
+  v.busy = false; if (err) v.err = err.kind ? err : { kind: 'form', message: '記録の形にできませんでした。クラブと当たりを、打った順に話してみてください。' }; else v.d = d;
+  if (scr === 'talk') draw();
+}
 
 /* ---------- ラウンドの読み書き ---------- */
 const hole = () => R.holes[U.h], st = () => U.hs[U.h];
@@ -167,12 +180,22 @@ const act = {
 
 /* ---------- 画面の移動など（取り消しの対象にしない） ---------- */
 const nav = {
-  undo: () => { const x = U.hist.pop(); if (!x) return; U.h = x.h; R.holes[x.h] = JSON.parse(x.hole); U.hs[x.h] = JSON.parse(x.s); persist(); },
+  undo: () => { const x = U.hist.pop(); if (!x) return; U.h = x.h; const say = R.holes[x.h].talk, h = R.holes[x.h] = JSON.parse(x.hole); if (say && h.talk !== say) { h.talk = say; h.talkDone = false; } U.hs[x.h] = JSON.parse(x.s); persist(); },
   hole: v => { U.h = +v; sheet = null; if (live) persist(); },
   sumview: () => { const s = st(); if (s.step === 'sum' || s.step === 'today' || s.edit != null || !hole().shots.length) return; remember(); s.cur = {}; go('sum'); persist(); },
   info: () => { const s = st(), h = hole(); if (s.step === 'today' || s.step === 'setup') return; remember(); s.kept = { step: s.step, cur: s.cur }; s.cur = { d: firstD(h) ?? 350, par: h.par }; s.step = 'today'; persist(); },
   pm: v => { const c = st().cur; c.d = Math.max(1, Math.min(700, (c.d ?? guess(hole())) + +v)); },
   pause: () => { sheet = null; if (live) persist(); const f = back; R = null; scr = f; if (f === 'ana') analyze(); },
+  talk: v => { if (demo) return; if (v !== '' && v != null) U.h = +v; sheet = null; const h = hole(); voice = { redo: h.putts != null || !!h.talkDone, busy: false, err: null, d: null }; scr = 'talk'; },
+  talkback: () => { voiceNo++; if (voice.d) { voice.d = null; return; } voice = null; scr = 'round'; },
+  talkmode: v => { voice.redo = v === '1'; },
+  talkgo: () => { if (voice.busy) return; if (!hole().talk?.trim()) return toast('先に、1ホール分を話してください'); runVoice(); },
+  talkstop: () => { voiceNo++; voice.busy = false; },
+  talklater: () => { voiceNo++; voice = null; scr = 'round'; if (U.h < 17) U.h++; persist(); toast('文章を残しました。あとで、右上のスコアから記録にできます。', 5000); },
+  talkdel: v => { voice.d.shots.splice(+v, 1); }, talkadd: () => { voice.d.shots.push({ lie: null, d: null, club: null, res: null, al: null, ob: false, by: 'tap' }); },
+  talksave: () => { // ここで初めて記録に入る。「1つ戻す」で元に戻せる
+    remember(); const h = R.holes[U.h] = Voice.merge(hole(), voice.d, voice.redo); h.talkDone = true; U.hs[U.h] = defaultState(h); voice = null; scr = 'round'; persist(); toast('記録に入れました');
+  },
   card: () => { sheet = 'card'; }, close: () => { sheet = null; },
   endask: () => { sheet = 'end'; }, delask: v => { sheet = { del: v || R.id }; }, halt: () => { sheet = 'halt'; }, cut: () => { cut = !cut; },
   end: () => { R.endedAt = Date.now(); Store.saveRound(R); Store.del('ui.' + R.id); Store.del('current'); sheet = null; live = false; scr = 'done'; },
@@ -187,7 +210,7 @@ const nav = {
   demo: v => { demo = structuredClone(makeSampleRounds()); sheet = null; ana.scope = '全部'; scr = v === 'ana' ? 'ana' : 'data'; if (scr === 'ana') analyze(); },
   lockend: () => { nav.resume(); sheet = 'end'; },
   resume: () => { const r = liveRound(); if (r) open(r, true, null, 'top'); },
-  go: v => { cut = false; if (v === 'top') demo = null; if ((v === 'data' || v === 'ana') && !demo && liveRound()) { want = v; sheet = 'lock'; return; } if (v === 'ask' && scr === 'ana' && !ai.busy) loadTalk(); scr = v; if (v === 'ana') analyze(); },
+  go: v => { cut = false; if (v === 'key') keyFrom = scr === 'talk' ? 'talk' : scr === 'key' ? keyFrom : 'ask'; if (v === 'top') demo = null; if ((v === 'data' || v === 'ana') && !demo && liveRound()) { want = v; sheet = 'lock'; return; } if (v === 'ask' && scr === 'ana' && !ai.busy) loadTalk(); scr = v; if (v === 'ana') analyze(); },
   tab: v => { tab = v; }, span: v => { span = v; }, mclub: v => { mclub = v; },
   pick: v => { courseSel = v; sheet = 'tee'; },
   start: v => {
@@ -214,7 +237,7 @@ const nav = {
   aistop: () => { aiNo++; ai.busy = 0; ai.err = { kind: 'stop', message: '止めました。' }; },
   aicopy: () => copyText(ai.talk.filter(t => t.who === 'ai').at(-1).text, 'コピーしました'),
   aiclear: () => { if (!demo) Store.del('aitalk'); ai = { talk: [], busy: 0, err: null, more: '' }; },
-  keysave: () => { const k = document.getElementById('aikey').value.trim(); if (!Ai.okKey(k)) return toast('鍵の形ではないようです。コピーし直して、貼り付けてください。', 5000); if (!Store.set('aikey', k)) return toast('保存できませんでした'); ai.err = null; scr = 'ask'; toast('鍵を保存しました。「AIに聞く」を押せます。', 4000); },
+  keysave: () => { const k = document.getElementById('aikey').value.trim(); if (!Ai.okKey(k)) return toast('鍵の形ではないようです。コピーし直して、貼り付けてください。', 5000); if (!Store.set('aikey', k)) return toast('保存できませんでした'); ai.err = null; scr = keyFrom; if (voice) voice.err = null; toast(keyFrom === 'talk' ? '鍵を保存しました。続けられます。' : '鍵を保存しました。「AIに聞く」を押せます。', 4000); },
   keydel: () => { Store.del('aikey'); toast('このiPhoneから鍵を消しました。もう使わないときは、Googleのページでも消してください。', 6000); },
   askkind: v => { ask.kind = v; }, askcopy: copyAsk,
   asksend: async () => { try { await navigator.share({ text: askText() }); } catch (e) { if (e.name !== 'AbortError') copyAsk(); } },
@@ -237,7 +260,7 @@ async function putBrain(src) {
 async function checkBrain(say) {
   try { const b = await Brain.check(); newBrain = b; if (say) toast(b ? '新しい頭脳 ' + b.ver + ' があります' : '頭脳は最新です'); }
   catch { if (say) toast('確認できませんでした。電波のある所で試してください。'); }
-  notice(); if (scr !== 'round') draw();
+  notice(); if (scr !== 'round' && scr !== 'talk') draw();
 }
 function notice() { bar = swWait ? ['アプリの新しい版があります', 'appup'] : newBrain && !newBrain.skipped ? ['新しい頭脳 ' + newBrain.ver + ' があります', 'brainup'] : null; }
 async function analyze() {
@@ -312,22 +335,23 @@ const V = {
 };
 function round() {
   const h = hole(), s = st(), t = Stats.total(R.holes);
-  return `<div class="hd"><div class="r">${live ? but('halt', '', '中断') : but('pause', '', '戻る')}<button class="t" data-a="info"><span><span class="n">${U.h + 1}</span> 番</span><u>パー${h.par}${firstD(h) != null ? '　' + firstD(h) + 'y' : ''}</u></button>${but('card', '', `<span class="n">${t.n ? rel(t.r) : '−'}</span>`, 'tot')}</div><div class="chips">${R.holes.map((x, i) => but('hole', i, `${i + 1}<span class="n">${Stats.score(x) ?? (x.shots.length ? '…' : '・')}</span>`, i === U.h ? 'on' : '')).join('')}</div>${track(h)}</div>${V[s.step](h, s)}<div class="ft"><button data-a="undo" ${U.hist.length ? '' : 'disabled'}>1つ戻す</button>${s.edit != null ? but('del', '', 'この打を消す') : ''}${s.step === 'res' && stuck() ? but('reclub', '', 'クラブ変更') : ''}${s.step === 'sum' ? '' : but('skip', '', s.step === 'today' ? 'やめる' : '飛ばす')}</div>`;
+  return `<div class="hd"><div class="r">${live ? but('halt', '', '中断') : but('pause', '', '戻る')}<button class="t" data-a="info"><span><span class="n">${U.h + 1}</span> 番</span><u>パー${h.par}${firstD(h) != null ? '　' + firstD(h) + 'y' : ''}</u></button>${but('card', '', `<span class="n">${t.n ? rel(t.r) : '−'}</span>`, 'tot')}</div><div class="chips">${R.holes.map((x, i) => but('hole', i, `${i + 1}<span class="n">${Stats.score(x) ?? (waiting(x) ? '話' : x.shots.length ? '…' : '・')}</span>`, i === U.h ? 'on' : '')).join('')}</div>${track(h)}</div>${V[s.step](h, s)}<div class="ft"><button data-a="undo" ${U.hist.length ? '' : 'disabled'}>1つ戻す</button>${s.edit != null ? but('del', '', 'この打を消す') : ''}${s.step === 'res' && stuck() ? but('reclub', '', 'クラブ変更') : ''}${!demo && s.edit == null && !['setup', 'today', 'putt'].includes(s.step) && !(s.step === 'res' && stuck()) ? but('talk', '', MIC + (waiting(h) ? '話した文章' : '話す'), 'mic') : ''}${s.step === 'sum' ? '' : but('skip', '', s.step === 'today' ? 'やめる' : '飛ばす')}</div>`;
 }
 
 /* ---------- 下から出る確認画面 ---------- */
+const waits = () => { const a = demo ? [] : R.holes.map((h, i) => waiting(h) ? i : -1).filter(i => i >= 0); return a.length ? but('talk', a[0], `話した文章を記録にする（${a.map(i => i + 1).join('・')}番）`) : ''; };
 const wrap = x => `<div class="sheet" role="dialog"><div>${x}</div></div>`;
 function sheetHtml() {
   if (sheet === 'card') {
     const p = (o, n) => { const a = R.holes.slice(o, o + 9), t = Stats.total(a); return `<div class="h3"><span>${n}</span><span>${t.n ? t.s + '打（' + rel(t.r) + '）' : '−'}</span></div><div class="nine">${a.map((h, i) => but('hole', i + o, `${i + o + 1}<span>P${h.par}</span><span class="n m ${h.putts == null ? '' : mark(h)}">${Stats.score(h) ?? ''}</span>`, i + o === U.h ? 'on' : '')).join('')}</div>`; };
     const t = Stats.total(R.holes);
-    return wrap(`<h2>${t.n ? `${t.s}打（${rel(t.r)}）` : 'まだスコアなし'}　${t.n}ホール終了</h2>${p(0, 'OUT')}${p(9, 'IN')}<div class="stk">${but('close', '', '記録に戻る', 'go')}${live ? but('endask', '', 'ラウンドを終える') + but('delask', R.id, 'ラウンドを中止して消す', 'thin') : demo ? '' : but('delask', R.id, 'このラウンドを消す', 'thin')}</div>`);
+    return wrap(`<h2>${t.n ? `${t.s}打（${rel(t.r)}）` : 'まだスコアなし'}　${t.n}ホール終了</h2>${p(0, 'OUT')}${p(9, 'IN')}<div class="stk">${but('close', '', '記録に戻る', 'go')}${waits()}${live ? but('endask', '', 'ラウンドを終える') + but('delask', R.id, 'ラウンドを中止して消す', 'thin') : demo ? '' : but('delask', R.id, 'このラウンドを消す', 'thin')}</div>`);
   }
   if (sheet === 'lock') return wrap(`<h2>${want === 'ana' ? '分析' : 'スコアとデータ'}は、プレー中は開けません</h2><p>自分の集計と分析は、ラウンドを終えると見られます。架空の見本なら、今すぐ見られます。</p><div class="stk">${but('demo', want, '見本データで見てみる', 'go')}${but('lockend', '', 'ラウンドを終える')}${but('close', '', '閉じる')}</div>`);
-  if (sheet === 'end') { const n = R.holes.filter(h => h.putts == null).length; return wrap(`<h2>ラウンドを終えますか</h2><p>${n ? '入力が終わっていないホールが' + n + 'つあります。終えたあとでも足せます。' : '終えたあとでも、記録は直せます。'}</p><div class="stk">${but('end', '', '終える', 'go')}${but('close', '', '記録に戻る')}</div>`); }
+  if (sheet === 'end') { const n = R.holes.filter(h => h.putts == null).length; return wrap(`<h2>ラウンドを終えますか</h2><p>${n ? '入力が終わっていないホールが' + n + 'つあります。終えたあとでも足せます。' : '終えたあとでも、記録は直せます。'}</p><div class="stk">${waits()}${but('end', '', '終える', 'go')}${but('close', '', '記録に戻る')}</div>`); }
   if (sheet === 'halt') return wrap(`<h2>記録を中断します</h2><p>「あとで続ける」なら、記録は残ります。トップの Continue round から、同じ場所に戻れます。</p><div class="stk">${but('pause', '', 'あとで続ける', 'go')}${but('endask', '', 'ラウンドを終える')}${but('delask', R.id, 'ラウンドを中止して消す')}${but('close', '', '記録に戻る', 'thin')}</div>`);
   if (sheet === 'trash') return wrap(`<h2>完全に消しますか</h2><p>消したラウンド ${Store.trash().length}件を、すべて消します。もう元に戻せません。</p><div class="stk">${but('trashall', '', '完全に消す', 'warn')}${but('close', '', 'やめる')}</div>`);
-  if (sheet.del) { const r = Store.round(sheet.del) || R, t = Stats.total(r.holes), stop = live && R?.id === r.id; return wrap(`<h2>${stop ? 'ラウンドを中止して、記録を消しますか' : 'このラウンドを消しますか'}</h2><p>${md(r.date)}　${esc(r.course)}<br>${t.n ? t.n + 'ホール、' + t.s + '打の記録です。' : 'スコアはまだ入っていません。'}${r.holes.some(h => h.shots.length || h.putts != null) ? '<br>30日以内なら、Settings から元に戻せます。' : ''}</p><div class="stk">${but('delround', '', stop ? '中止して消す' : '消す', 'warn')}${but('close', '', 'やめる')}</div>`); }
+  if (sheet.del) { const r = Store.round(sheet.del) || R, t = Stats.total(r.holes), stop = live && R?.id === r.id; return wrap(`<h2>${stop ? 'ラウンドを中止して、記録を消しますか' : 'このラウンドを消しますか'}</h2><p>${md(r.date)}　${esc(r.course)}<br>${t.n ? t.n + 'ホール、' + t.s + '打の記録です。' : 'スコアはまだ入っていません。'}${r.holes.some(h => h.shots.length || h.putts != null || h.talk) ? '<br>30日以内なら、Settings から元に戻せます。' : ''}</p><div class="stk">${but('delround', '', stop ? '中止して消す' : '消す', 'warn')}${but('close', '', 'やめる')}</div>`); }
   if (sheet === 'delcourse') return wrap(`<h2>${BUILTIN_COURSES.some(b => b.id === ed.c.id) ? '直した内容を捨てて、最初の数字に戻しますか' : 'このコースを消しますか'}</h2><p>これまでのラウンドの記録は、そのまま残ります。</p><div class="stk">${but('eddel2', '', 'はい', 'warn')}${but('close', '', 'やめる')}</div>`);
   if (sheet === 'tee') { const c = Store.courses().find(x => x.id === courseSel); return wrap(`<h2>${esc(c.name)}</h2><p>ティーを選ぶと始まります。${liveRound() ? '<br>途中のラウンドは終わりにして、記録は残します。' : ''}</p><div class="stk">${c.tees.map((t, i) => but('start', i, esc(t.name) + `<small style="display:block;font-size:13px;color:var(--sub)">${t.yd.every(v => v) ? t.yd.reduce((a, b) => a + b, 0).toLocaleString() + 'y' : t.yd.filter(v => v).length + '/18ホール入力ずみ'}</small>`)).join('')}${but('editc', c.id, 'パーとヤードを直す', 'thin')}${but('close', '', 'やめる', 'thin')}</div>`); }
   if (sheet.restore) { const b = sheet.restore; return wrap(`<h2>復元しますか</h2><p>${b.exportedAt ? new Date(b.exportedAt).toLocaleString('ja-JP') + ' のバックアップ<br>' : ''}ラウンド ${b.rounds.length}件、コース ${b.courses.length}件${b.bad ? `<br>読めない記録が${b.bad}件あり、それは入りません。` : ''}<br>今ある記録は消えません。同じラウンドは、新しく直したほうを残します。</p><div class="stk">${but('restore2', '', '復元する', 'go')}${but('close', '', 'やめる')}</div>`); }
@@ -374,6 +398,14 @@ const S = {
       + (a.details.length ? '<h3>くわしい数字' + tip('details') + '</h3><div class="ls">' + a.details.map(d => `<details class="d"><summary><span>${esc(d.title)}</span><em>見る</em></summary><div class="rows">${d.rows.map(r => `<span>${ph(r[0])}</span>${cell(r[1])}`).join('')}</div></details>`).join('') + '</div>' : '');
     return head('分析') + `<div class="pg rd"><div class="seg two">${['最新', '全部'].map(x => but('scope', x, x === '最新' ? '最新のラウンド' : 'これまで全部', ana.scope === x ? 'on' : '')).join('')}</div><p class="note" style="margin-top:9px">${ana.n ? (ana.scope === '最新' ? md(ana.r.date) + '　' + esc(ana.r.course) : ana.n + 'ラウンド分') : ''}</p>${b}<p class="note" style="margin-top:16px">頭脳 ${esc(Brain.cur()?.ver || 'なし')}</p></div>`;
   },
+  talk: () => {
+    const h = hole(), v = voice, top = `<div class="top">${but('talkback', '', '戻る')}<h1>${U.h + 1}番　${v.d ? '内容の確認' : '話して入れる'}</h1>${tip('talk')}</div>`;
+    if (!v.d) return top + `<div class="pg tk"><label for="say">キーボードのマイクを押して話す</label><textarea id="say" rows="5" maxlength="1000" placeholder="例：ドライバーでスライス。残り150、ラフから7番でグッド。2パット、1回目は距離感ミス、最後はOK">${esc(h.talk || '')}</textarea>${h.shots.length || h.putts != null ? `<div class="seg two">${[['', '続きに足す'], ['1', '最初から入れ直す']].map(x => but('talkmode', x[0], x[1], !!x[0] === v.redo ? 'on' : '')).join('')}</div>` : ''}${v.err ? `<div class="box bad" role="alert">${esc(v.err.message)}<br>話した文章は残っています。</div>` : ''}${v.busy ? '<div class="box" role="status">記録の形に直しています</div>' + but('talkstop', '', 'やめる', 'btn') : !Store.get('aikey') || v.err?.kind === 'key' ? but('go', 'key', 'AIの鍵を入れる', 'btn p') : but('talkgo', '', '記録の形にする', 'btn p')}${v.busy ? '' : but('talklater', '', U.h < 17 ? 'あとにして、次のホールへ' : '文章だけ残して戻る', 'btn')}</div>`;
+    const d = v.d, m = Voice.merge(h, d, v.redo), sc = Stats.score(m), n0 = v.redo ? 0 : h.shots.length;
+    const sel = (f, now, list, none, need) => `<select data-f="${f}" aria-label="${none}" class="${need && now == null ? 'mis' : ''}"><option value="">${none}${need ? '？' : ''}</option>${list.map(x => `<option${x === now ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>`;
+    const say = d.score != null && sc != null && d.score !== sc ? [`話したスコアは${d.score}、下の内容だと${sc}です。抜けがないか見てください。`] : [];
+    return top + `<div class="pg tk"><div class="ck"><span class="n">${sc ?? '−'}</span><div><b>${sc == null ? 'パット数がまだです' : rel(sc - h.par)}</b><small>パー${h.par}　ペナルティ ${Stats.pen(m)}${n0 ? '　' + n0 + '打目までは入力ずみ' : ''}</small></div></div>${[...say, ...d.notes].map(t => `<div class="box bad">${esc(t)}</div>`).join('')}${d.shots.map((s, i) => `<div class="tc"><div><b>${n0 + i + 1}打目</b>${but('talkdel', i, '消す')}</div>${sel(i + '.club', s.club, MASTER.filter(c => set.clubs.includes(c) || c === s.club), 'クラブ', 1)}<span class="dy"><input type="number" inputmode="numeric" data-f="${i}.d" value="${s.d ?? ''}" placeholder="残り？" aria-label="残り距離" class="${s.d == null ? 'mis' : ''}"></span>${sel(i + '.lie', s.lie, Voice.LIES, 'ライ', 1)}${sel(i + '.res', s.res, Voice.RES, '当たり', 1)}${sel(i + '.al', s.al && '構えが' + s.al, ['構えが左', '構えが右'], '構えのズレなし')}${sel(i + '.ob', s.ob ? 'OB・池' : null, ['OB・池'], 'OB・池なし')}</div>`).join('')}${but('talkadd', '', '打を足す', 'btn')}<div class="tc"><div><b>パット</b></div>${sel('putts', d.putts == null ? null : d.putts + 'パット', [0, 1, 2, 3, 4, 5, 6, ...(d.putts > 6 ? [d.putts] : [])].map(x => x + 'パット'), 'パット数', 1)}${(d.puttLog || []).map((p, i) => sel('p.' + i, p, i === d.putts - 1 ? Voice.END : Voice.PUTT, (i + 1) + '回目', 1)).join('')}</div><p class="note">色の付いた所は、話の中になかった項目です。空のままでも保存できます。</p></div><div class="ft">${but('talksave', '', '保存する', 'sv')}${but('talkback', '', '話し直す')}</div>`;
+  },
   ask: () => {
     const key = Store.get('aikey'), last = ai.talk.at(-1);
     const talk = ai.talk.map((t, i) => t.who === 'ai' ? '<div class="box ans">' + Ai.html(t.text) + '</div>' : '<p class="q"' + (i === ai.talk.length - 1 || i === ai.talk.length - 2 ? ' id="lastq"' : '') + '>' + esc(t.show) + '</p>').join('');
@@ -383,7 +415,7 @@ const S = {
       + (last?.who === 'ai' && !ai.busy ? '<h3><label for="askmore">続けて聞く</label></h3><textarea id="askmore" rows="2" maxlength="1000" placeholder="例：家でできる練習はある？">' + esc(ai.more) + '</textarea><div class="acts">' + but('aimore', '', '続けて聞く', 'btn p') + but('aicopy', '', '答えをコピーする', 'btn') + but('aiclear', '', 'この答えを消す', 'btn') + '</div>' : '');
     return head('AIに相談', 'ana') + `<div class="pg rd"><h3>何を聞きますか${tip('ask')}</h3><div class="seg two">${Object.keys(Consult.ASK).map(k => but('askkind', k, k, k === ask.kind ? 'on' : '')).join('')}</div><h3><label for="askfree">${ask.kind === '自由に聞く' ? '聞きたいこと' : '付け足したいこと（なくてもよい）'}</label></h3><textarea id="askfree" rows="3" maxlength="1000" placeholder="例：練習は週に1回、1時間くらい">${esc(ask.free)}</textarea><h3>渡す記録</h3><div class="seg two">${['最新', '全部'].map(x => but('scope', x, x === '最新' ? '最新のラウンド' : 'これまで全部', ana.scope === x ? 'on' : '')).join('')}</div><div class="acts">${ai.busy ? '' : key ? but('aiask', '', 'AIに聞く', 'btn p') : but('go', 'key', 'ここで答えを聞けるようにする', 'btn p')}</div>${res}<div class="ls"><details class="d"><summary><span>渡す文章・ほかのAIアプリ</span><em>見る</em></summary><div class="acts">${navigator.share ? but('asksend', '', 'ほかのAIアプリに渡す', 'btn') : ''}${but('askcopy', '', '文章をコピーする', 'btn')}</div><pre id="asktext">${esc(askText())}</pre></details></div>${key ? but('go', 'key', 'AIの鍵の設定', 'btn') : ''}</div>`;
   },
-  key: () => { const k = Store.get('aikey'); return head('AIの鍵', 'ask') + `<div class="pg rd"><p class="note">鍵（APIキー）は、このアプリからGoogleのAI「Gemini」を使うための、自分専用の合言葉です。最初に1回だけ入れます。</p>${k ? '<div class="box">鍵は入っています（終わりの4文字 ' + esc(k.slice(-4)) + '）</div>' : ''}<h3>鍵の作り方</h3><div class="box"><ol><li>下のボタンでGoogleのページを開き、ログインします。</li><li>「APIキーを作成」（Create API key）を押します。</li><li>出てきた鍵をコピーして、この画面に戻ります。</li><li>下の欄に貼り付けて、「保存する」を押します。</li></ol></div><a class="btn a" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Googleの鍵のページを開く</a><h3><label for="aikey">鍵を貼り付ける</label></h3><input id="aikey" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="220"><div class="acts">${but('keysave', '', '保存する', 'btn p')}${k ? but('keydel', '', '鍵を消す', 'btn') : ''}</div><h3>知っておくこと</h3><div class="box"><ul><li>無料の範囲で使うには、Googleのページで支払いの設定をしないでください。</li><li>無料の範囲では、送った内容がGoogleのサービス改善に使われます。名前など、知られたくないことは書かないでください。</li><li>鍵は人に見せないでください。このiPhoneの中だけに保存し、バックアップにも入れません。</li></ul></div></div>`; },
+  key: () => { const k = Store.get('aikey'); return head('AIの鍵', keyFrom) + `<div class="pg rd"><p class="note">鍵（APIキー）は、このアプリからGoogleのAI「Gemini」を使うための、自分専用の合言葉です。最初に1回だけ入れます。</p>${k ? '<div class="box">鍵は入っています（終わりの4文字 ' + esc(k.slice(-4)) + '）</div>' : ''}<h3>鍵の作り方</h3><div class="box"><ol><li>下のボタンでGoogleのページを開き、ログインします。</li><li>「APIキーを作成」（Create API key）を押します。</li><li>出てきた鍵をコピーして、この画面に戻ります。</li><li>下の欄に貼り付けて、「保存する」を押します。</li></ol></div><a class="btn a" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Googleの鍵のページを開く</a><h3><label for="aikey">鍵を貼り付ける</label></h3><input id="aikey" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="220"><div class="acts">${but('keysave', '', '保存する', 'btn p')}${k ? but('keydel', '', '鍵を消す', 'btn') : ''}</div><h3>知っておくこと</h3><div class="box"><ul><li>無料の範囲で使うには、Googleのページで支払いの設定をしないでください。</li><li>無料の範囲では、送った内容がGoogleのサービス改善に使われます。名前など、知られたくないことは書かないでください。</li><li>鍵は人に見せないでください。このiPhoneの中だけに保存し、バックアップにも入れません。</li></ul></div></div>`; },
   set: () => { const c = Brain.cur(), p = Brain.prev(); return head('設定') + `<div class="pg"><h3>バックアップ${tip('backup')}</h3><p class="note">${set.lastBackup ? '前回：' + new Date(set.lastBackup).toLocaleString('ja-JP') : 'まだ書き出していません。'}<br>アイコンを消すと、記録も消えます。</p>${but('backup', '', 'バックアップを書き出す', 'btn p')}${but('restore', '', 'バックアップから復元', 'btn')}${(x => x.length ? `<h3>消したラウンド（${x.length}）</h3><p class="note">消してから30日で、自動で完全に消えます。</p><div class="ls">${x.map(({ r }) => { const t = Stats.total(r.holes); return `<div class="tr"><span>${md(r.date)}<small>${esc(r.course)}　${t.n ? t.n + 'ホール ' + t.s + '打' : '途中'}</small></span>${but('untrash', r.id, '元に戻す')}</div>`; }).join('')}</div>${but('trashask', '', '今すぐ完全に消す', 'btn')}` : '')(Store.trash())}<h3>打ち方</h3><div class="seg two">${['左', '右'].map(v => but('hand', v, v + '打ち', set.hand === v ? 'on' : '')).join('')}</div><h3>使うクラブ（${set.clubs.length}本）</h3><div class="clubs">${MASTER.map(x => but('clubt', x, x, set.clubs.includes(x) ? 'on' : '')).join('')}</div><h3>番手のキャリー${tip('carry')}</h3><div class="cy">${MASTER.filter(x => set.clubs.includes(x)).map((x, i) => `<label for="cy${i}"><span class="n">${x}</span><input type="number" inputmode="numeric" id="cy${i}" data-carry="${x}" value="${set.carry[x] ?? ''}" min="1" max="400"></label>`).join('')}</div><h3>頭脳${tip('brain')}</h3>${but('braincheck', '', '新しい頭脳があるか確認', 'btn')}${newBrain ? but('brainup', '', '頭脳を ' + esc(newBrain.ver) + ' に更新', 'btn p') : ''}${p ? but('brainroll', '', '1つ前（' + esc(p.ver) + '）に戻す', 'btn') : ''}${but('brainfile', '', 'ファイルから頭脳を入れる', 'btn')}<h3>見本データ${tip('demo')}</h3>${but('demo', 'data', '見本データで見てみる', 'btn')}<h3>版の番号</h3><div class="box"><dl><dt>アプリ</dt><dd>${APP_VERSION}</dd><dt>頭脳</dt><dd>${esc(c?.ver || 'なし')}</dd><dt>データ形式</dt><dd>${Store.FORMAT}</dd></dl></div></div>`; }
 };
 
@@ -405,7 +437,7 @@ function rule() {
 /* ---------- 表示とボタン ---------- */
 let shown = '';
 function draw() {
-  const c = app.querySelector('.chips'), sx = c ? c.scrollLeft : 0, pg = app.querySelector('.pg'), key = scr + tab + ana.scope + (ed ? ed.t : ''), sy = pg && key === shown ? pg.scrollTop : 0;
+  const c = app.querySelector('.chips'), sx = c ? c.scrollLeft : 0, pg = app.querySelector('.pg'), key = scr + tab + ana.scope + (ed ? ed.t : '') + !!voice?.d, sy = pg && key === shown ? pg.scrollTop : 0;
   app.innerHTML = (scr === 'top' && bar ? `<div class="bar" style="padding-top:max(8px,env(safe-area-inset-top))"><span>${esc(bar[0])}</span>${but(bar[1], '', '更新する')}</div>` : '') + S[scr]() + (sheet ? sheetHtml() : '');
   const n = app.querySelector('.chips'); if (n) { n.scrollLeft = sx; const o = n.querySelector('.on'); if (o.offsetLeft < sx + 50 || o.offsetLeft > sx + n.clientWidth - 90) n.scrollLeft = o.offsetLeft - n.clientWidth / 2 + 22; }
   const g = app.querySelector('.pg'); if (g) g.scrollTop = sy; shown = key; rule();
@@ -423,9 +455,20 @@ app.addEventListener('click', e => {
     else return;
   } catch (x) { console.error(x); toast('うまく動きませんでした。もう一度押してください。'); if (R && !U) { R = null; scr = 'top'; } }
   draw();
+  if (a === 'talk' && scr === 'talk' && !hole().talk) document.getElementById('say')?.focus(); // 押した流れの中で、キーボードを出す
+});
+// 確認画面の直し。下書きだけを変える
+app.addEventListener('change', e => {
+  const f = e.target.dataset.f, d = voice?.d; if (!f || !d || scr !== 'talk') return; const x = e.target.value || null, [i, k] = f.split('.');
+  if (f === 'putts') { d.putts = x == null ? null : parseInt(x, 10); d.puttLog = d.putts == null ? null : Voice.fit(d.puttLog || [], d.putts); }
+  else if (i === 'p') d.puttLog[k] = x;
+  else d.shots[i][k] = k === 'd' ? (Math.round(+x) >= 1 && Math.round(+x) <= 700 ? Math.round(+x) : null) : k === 'ob' ? !!x : k === 'al' ? x && x.slice(-1) : x;
+  // 数字は画面を作り直さない（続けて押した「保存」が効かなくなるため）
+  if (k === 'd') e.target.classList.toggle('mis', d.shots[i].d == null); else draw();
 });
 app.addEventListener('input', e => {
   const t = e.target;
+  if (t.id === 'say') { const h = hole(); h.talk = t.value.trim() ? t.value.slice(0, 1000) : null; h.talkDone = false; persist(); return; }
   if (t.id === 'askfree') { ask.free = t.value; const p = document.getElementById('asktext'); if (p) p.textContent = askText(); return; }
   if (scr === 'set' && t.dataset.carry) { const n = Math.round(+t.value); set.carry[t.dataset.carry] = n >= 1 && n <= 400 ? n : null; if (!Store.saveSettings(set)) toast('保存できませんでした'); return; }
   if (t.id === 'askmore') { ai.more = t.value; return; }

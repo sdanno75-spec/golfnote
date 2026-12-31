@@ -18,7 +18,7 @@ const Store = (() => {
     if (!r || typeof r !== 'object' || typeof r.id !== 'string' || !/^[\w-]{1,60}$/.test(r.id) || !Array.isArray(r.holes)) return null;
     const holes = Array.from({ length: 18 }, (_, i) => {
       const h = r.holes[i] && typeof r.holes[i] === 'object' ? r.holes[i] : {};
-      return { ...h, par: num(h.par, 3, 6) ?? 4, yd: num(h.yd, 1, 999), today: num(h.today, 1, 999), putts: num(h.putts, 0, 20), puttLog: Array.isArray(h.puttLog) && num(h.putts, 0, 20) != null ? Array.from({ length: num(h.putts, 0, 20) }, (_, i) => str(h.puttLog[i])) : null, adj: num(h.adj, -20, 20) ?? 0, shots: Array.isArray(h.shots) ? h.shots.slice(0, 40).map(shot) : [] };
+      return { ...h, par: num(h.par, 3, 6) ?? 4, yd: num(h.yd, 1, 999), today: num(h.today, 1, 999), putts: num(h.putts, 0, 20), puttLog: Array.isArray(h.puttLog) && num(h.putts, 0, 20) != null ? Array.from({ length: num(h.putts, 0, 20) }, (_, i) => str(h.puttLog[i])) : null, talk: typeof h.talk === 'string' && h.talk ? h.talk.slice(0, 1000) : null, talkDone: !!h.talkDone, adj: num(h.adj, -20, 20) ?? 0, shots: Array.isArray(h.shots) ? h.shots.slice(0, 40).map(shot) : [] };
     });
     return { ...r, v: num(r.v, 1, 999) ?? 1, date: /^\d{4}-\d\d-\d\d$/.test(r.date) ? r.date : '2000-01-01', course: str(r.course) || 'コース', courseId: str(r.courseId), tee: str(r.tee), hand: r.hand === '右' ? '右' : '左', updatedAt: num(r.updatedAt, 0, 9e15) ?? 0, startedAt: num(r.startedAt, 0, 9e15) ?? 0, endedAt: num(r.endedAt, 0, 9e15), holes };
   }
@@ -36,7 +36,7 @@ const Store = (() => {
     rounds: () => keys('round.').map(k => normalize(get(k))).filter(Boolean).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.startedAt - b.startedAt),
     saveRound: r => { r.updatedAt = Date.now(); return set('round.' + r.id, r); },
     // 消したラウンドは、30日の間だけ「消したラウンド」に取っておく（何も記録していないものと見本は残さない）。取っておけたら true
-    delRound: id => { const r = get('round.' + id), kept = !!r && !r.sample && normalize(r)?.holes.some(h => h.shots.length || h.putts != null) && set('trash.' + id, { at: Date.now(), r }); S.dropRound(id); return kept; },
+    delRound: id => { const r = get('round.' + id), kept = !!r && !r.sample && normalize(r)?.holes.some(h => h.shots.length || h.putts != null || h.talk) && set('trash.' + id, { at: Date.now(), r }); S.dropRound(id); return kept; },
     trash: () => keys('trash.').map(k => { const t = get(k), r = normalize(t && t.r); return r && { at: num(t.at, 0, 9e15) ?? 0, r }; }).filter(Boolean).sort((a, b) => b.at - a.at),
     // 戻したラウンドは「終えた記録」として入れる
     unTrash: id => { const t = get('trash.' + id), r = normalize(t && t.r); if (!r) return false; if (!S.round(id) && !set('round.' + id, { ...r, endedAt: r.endedAt ?? Date.now() })) return false; del('trash.' + id); return true; },

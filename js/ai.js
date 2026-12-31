@@ -18,8 +18,8 @@ const Ai = (() => {
   };
   const fail = (kind, more = '') => Object.assign(Error(MSG[kind] + more), { kind });
 
-  async function once(model, key, body, f) {
-    const c = new AbortController(), t = setTimeout(() => c.abort(), WAIT * 1000);
+  async function once(model, key, body, f, wait) {
+    const c = new AbortController(), t = setTimeout(() => c.abort(), wait * 1000);
     try {
       let r, j;
       try { r = await f(URL + model + ':generateContent', { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body, signal: c.signal, referrerPolicy: 'strict-origin-when-cross-origin', credentials: 'omit' }); j = await r.json().catch(() => null); }
@@ -37,11 +37,12 @@ const Ai = (() => {
     } finally { clearTimeout(t); }
   }
   // talk … [{ who:'me'|'ai', text }]。最後は必ず me
-  async function send(key, talk, f = (...a) => fetch(...a)) {
-    const body = JSON.stringify({ systemInstruction: { parts: [{ text: RULE }] }, contents: talk.map(t => ({ role: t.who === 'ai' ? 'model' : 'user', parts: [{ text: t.text }] })) });
+  // opt.rule … 役目の文（決まった形＝JSONで返してもらうとき）、opt.wait … 待つ秒数
+  async function send(key, talk, f = (...a) => fetch(...a), opt = {}) {
+    const body = JSON.stringify({ systemInstruction: { parts: [{ text: opt.rule || RULE }] }, ...(opt.rule ? { generationConfig: { responseMimeType: 'application/json', temperature: 0 } } : {}), contents: talk.map(t => ({ role: t.who === 'ai' ? 'model' : 'user', parts: [{ text: t.text }] })) });
     let first;
     for (const m of MODELS) {
-      try { return await once(m, key, body, f); }
+      try { return await once(m, key, body, f, opt.wait || WAIT); }
       catch (e) { first ??= e; if (!(e.kind === 'limit' || e.kind === 'busy' || e.gone)) throw e; }
     }
     throw first;
