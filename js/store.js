@@ -35,7 +35,13 @@ const Store = (() => {
     round: id => normalize(get('round.' + id)),
     rounds: () => keys('round.').map(k => normalize(get(k))).filter(Boolean).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.startedAt - b.startedAt),
     saveRound: r => { r.updatedAt = Date.now(); return set('round.' + r.id, r); },
-    delRound: id => { del('round.' + id); del('ui.' + id); if (get('current') === id) del('current'); },
+    // 消したラウンドは、30日の間だけ「消したラウンド」に取っておく（何も記録していないものと見本は残さない）。取っておけたら true
+    delRound: id => { const r = get('round.' + id), kept = !!r && !r.sample && normalize(r)?.holes.some(h => h.shots.length || h.putts != null) && set('trash.' + id, { at: Date.now(), r }); S.dropRound(id); return kept; },
+    trash: () => keys('trash.').map(k => { const t = get(k), r = normalize(t && t.r); return r && { at: num(t.at, 0, 9e15) ?? 0, r }; }).filter(Boolean).sort((a, b) => b.at - a.at),
+    // 戻したラウンドは「終えた記録」として入れる
+    unTrash: id => { const t = get('trash.' + id), r = normalize(t && t.r); if (!r) return false; if (!S.round(id) && !set('round.' + id, { ...r, endedAt: r.endedAt ?? Date.now() })) return false; del('trash.' + id); return true; },
+    emptyTrash: (days = 0) => { for (const k of keys('trash.')) if (!days || Date.now() - (get(k)?.at || 0) > days * 864e5) del(k); },
+    dropRound: id => { del('round.' + id); del('ui.' + id); if (get('current') === id) del('current'); },
     settings: () => ({ hand: '左', clubs: ['1W','5W','5U','6U','6I','7I','8I','9I','PW','UW','54°','58°'], lastBackup: 0, ...(get('settings') || {}), carry: { ...CARRY, ...((get('settings') || {}).carry || {}) } }),
     saveSettings: s => set('settings', s),
     courses: () => { const own = keys('course.').map(k => course(get(k))).filter(Boolean); return [...BUILTIN_COURSES.map(b => own.find(o => o.id === b.id) || structuredClone(b)), ...own.filter(o => !BUILTIN_COURSES.some(b => b.id === o.id))]; },
