@@ -7,7 +7,7 @@
    ============================================================ */
 var GolfBrain = (function () {
   'use strict';
-  var VERSION = '2.0.0';
+  var VERSION = '2.1.0';
 
   /* ---------- 判定の基準値（ここだけ直せば、考え方を調整できます） ---------- */
   var K = {
@@ -21,19 +21,27 @@ var GolfBrain = (function () {
     fewRounds: 3,
     // これより少ない打数の項目は、課題として取り上げない
     ignoreShots: 3,
-    // 短いアプローチの距離の区切り（ヤード）と、グリーンに乗せたい割合（仮の目標）
+    // 短いアプローチの距離の区切り（ヤード）と、アマチュアがグリーンに乗せる割合
+    // hc＝ハンディキャップ（平均スコア − 75 とみなす。85の人は10）、rate＝その人たちの割合。目標は target に合わせて間を読む
     bands: [
-      { from: 1, to: 30, goal: 0.80 },
-      { from: 31, to: 50, goal: 0.65 },
-      { from: 51, to: 70, goal: 0.55 },
-      { from: 71, to: 100, goal: 0.45 }
+      // 論文（Broadie 2008 表2）の20〜60yの値から、外す割合を半分とみなした推定
+      { from: 1, to: 30, hc: [2, 15.5, 33], rate: [0.95, 0.88, 0.85], est: true },
+      // 同じ表の20〜60y。フェアウェイとラフの真ん中（平均77・90.5・108の人）
+      { from: 31, to: 50, hc: [2, 15.5, 33], rate: [0.895, 0.765, 0.695], est: true },
+      // Shot Scope の 50〜75y と 75〜100y
+      { from: 51, to: 70, hc: [5, 10, 15], rate: [0.68, 0.60, 0.54] },
+      { from: 71, to: 100, hc: [5, 10, 15], rate: [0.63, 0.53, 0.45] }
     ],
+    // 3パットするホールの割合（Shot Scope）
+    three: { hc: [0, 5, 10, 15, 20, 25], rate: [0.03, 0.06, 0.07, 0.11, 0.13, 0.13] },
+    // バンカーから1打で出る割合（Shot Scope の「同じバンカーに残る割合」から）
+    sandOut: { hc: [2, 8, 14, 20, 26], rate: [0.99, 0.96, 0.92, 0.86, 0.79] },
     // ミス1回で失うと考える打数（目安）
     loss: { 'ダフリ': 0.7, 'トップ': 0.6, 'テンプラ': 0.5, 'シャンク': 1.0, 'スライス': 0.4, 'フック': 0.4, '押し出し': 0.35, '引っかけ': 0.35, 'その他ミス': 0.4,
       // ここからはアプローチ（残り80y以下）のミス
       'チャックリ': 0.8, 'だるま落とし': 0.7, 'ショート': 0.4, 'オーバー': 0.5, '出なかった': 1.0 },
-    // 「良かった点」にバンカーを出すのに必要な、1打で出る割合と、入った回数
-    sandGood: 0.8, sandMin: 5,
+    // 「良かった点」にバンカーを出すのに必要な、入った回数
+    sandMin: 5,
     // OB・池1回で、ミスの分に足して失うと考える打数
     lossOB: 1.2,
     // アライメントのズレ1回で失うと考える打数
@@ -151,6 +159,8 @@ var GolfBrain = (function () {
   function line(X, Y, x) { // 表の間は、まっすぐつないで読む
     if (x <= X[0]) return Y[0]; for (var i = 1; i < X.length; i++) if (x <= X[i]) return Y[i - 1] + (Y[i] - Y[i - 1]) * (x - X[i - 1]) / (X[i] - X[i - 1]); return Y[Y.length - 1];
   }
+  function goalOf(t) { return line(t.hc, t.rate, K.target - 75); } // 目標の人なら、どのくらいの割合か
+  function vs(rate, t) { return '割合は' + Math.round(rate * 100) + '%、' + K.target + 'で回る人は' + Math.round(goalOf(t) * 100) + '%' + (t.est ? '（推定）' : '') + '。'; }
   var LEVEL = (K.target - 68.3) / 22.2; // 0＝ツアー、1＝90で回る人（同じ6,100yのコースなら、ツアーは68.3打、90の人は90.5打）
   function left(s) { var c = LIE[s.lie]; return c && s.d > 0 ? line(YD, TOUR[c], s.d) + LEVEL * (line(MORE_D, MORE, s.d) + MORE_LIE[c]) : null; }
   function leftPutt(m) { var t = line(PM, PT, m); return t + LEVEL * (line(PM, P90, m) - t); }
@@ -193,10 +203,11 @@ var GolfBrain = (function () {
         Object.keys(byClub).filter(function (c) { return c !== worst.k && byClub[c].length >= K.betterShots && rate(c) - rate(worst.k) >= K.better; })
           .sort(function (p, q) { return rate(q) - rate(p); }).slice(0, 1).forEach(function (c) { tip = name.replace('のアプローチ', '') + 'は、' + worst.k + 'をやめて' + c + 'で打つ'; });
       }
-      var lo = lossOf(a, a.length * b.goal - on.length);
-      out.push({ type: 'short', miss: miss && miss.k, title: name, goal: 'グリーンに乗せる', loss: lo.v, sg: lo.sg, n: a.length, rate: on.length / a.length, over: on.length / a.length - b.goal,
+      var lo = lossOf(a, a.length * goalOf(b) - on.length);
+      out.push({ type: 'short', miss: miss && miss.k, title: name, goal: on.length / a.length >= goalOf(b) ? 'カップに近づける' : 'グリーンに乗せる', // 目標どおり乗っていて損があるなら、距離が残りすぎ
+        loss: lo.v, sg: lo.sg, n: a.length, rate: on.length / a.length, over: on.length / a.length - goalOf(b),
         sub: a.length + '打のうち、乗ったのは' + on.length + '打',
-        text: off.length ? '乗らなかった' + off.length + '打のうち、' + (miss ? miss.k + 'が' + miss.n + '打' : 'ミスの種類は未入力') + (worst ? '。いちばん多いクラブは' + worst.k + '（' + worst.n + '打）' : '') + '。' : 'すべて乗っています。',
+        text: '乗った' + vs(on.length / a.length, b) + (off.length ? '乗らなかった' + off.length + '打のうち、' + (miss ? miss.k + 'が' + miss.n + '打' : 'ミスの種類は未入力') + (worst ? '。いちばん多いクラブは' + worst.k + '（' + worst.n + '打）' : '') + '。' : ''),
         ev: evs(off), tip: tip || (miss ? TRY[miss.k] : 'ピンではなく、グリーンの中央を狙う') });
     });
     var full = all.filter(function (x) { return x.s.club && x.known && !isShort(x) && !isSand(x); }), byC = group(full, function (x) { return x.s.club; });
@@ -226,17 +237,17 @@ var GolfBrain = (function () {
         sub: a.length + '回', text: (c ? 'いちばん多いクラブは' + c.k + '（' + c.n + '回）。' : ''), ev: evs(a), tip: 'ボールの1m先に目印を決め、先にクラブの面を合わせてから足を決める' });
     });
     var sv = sandVisits(all), one = sv.filter(function (v) { return v.length === 1 && v[0].s.res !== '出なかった'; }), tot = sv.reduce(function (t, v) { return t + v.length; }, 0);
-    var so = lossOf(sv.reduce(function (t, v) { return t.concat(v); }, []), tot - sv.length);
+    var so = lossOf(sv.reduce(function (t, v) { return t.concat(v); }, []), tot - sv.length - sv.length * (1 - goalOf(K.sandOut)));
     if (sv.length >= K.ignoreShots) out.push({ type: 'sand', title: 'バンカー脱出', goal: 'を1打で決める', loss: so.v, sg: so.sg, n: sv.length, rate: one.length / sv.length,
-      sub: sv.length + '回入って、1打で出たのは' + one.length + '回', text: '出るまでに、平均' + (tot / sv.length).toFixed(1) + '打かかっています。', ev: evs(sv.filter(function (v) { return v.length > 1; }).map(function (v) { return v[0]; })), tip: 'バンカーでは、' + TRY['出なかった'] });
+      sub: sv.length + '回入って、1打で出たのは' + one.length + '回', text: '1打で出た' + vs(one.length / sv.length, K.sandOut) + '出るまでに、平均' + (tot / sv.length).toFixed(1) + '打かかっています。', ev: evs(sv.filter(function (v) { return v.length > 1; }).map(function (v) { return v[0]; })), tip: 'バンカーでは、' + TRY['出なかった'] });
     var p = holes.filter(function (x) { return x.h.putts != null; }), three = p.filter(function (x) { return x.h.putts >= 3; });
     var pl = puttList(three).filter(function (x) { return !x.good; }), pk = topKey(pl, function (x) { return x.k; });
     var fd = three.map(function (x) { return x.h.puttD && x.h.puttD[0]; }).filter(function (d) { return typeof d === 'number' && d > 0; });
     var far = fd.length ? '3パットしたホールの1回目は、平均' + (fd.reduce(function (t, d) { return t + d; }, 0) / fd.length).toFixed(1) + 'mから。' : '';
     // パット全体の損得。距離の入ったホールが7割以上のときだけ使う
     var pk2 = p.filter(function (x) { return x.pg != null && x.pgKnown; }), ps = pk2.length && pk2.length >= p.length * 0.7, pv = ps ? -pk2.reduce(function (t, x) { return t + x.pg; }, 0) * p.length / pk2.length : 0;
-    if (three.length) out.push({ type: 'putt', miss: pk && pk.k, title: '3パット', goal: 'を減らす', loss: ps ? pv : three.reduce(function (t, x) { return t + x.h.putts - 2; }, 0), sg: ps, n: p.length, rate: 0,
-      sub: nR + 'ラウンドで' + three.length + '回', text: far + (pk ? '3パットしたホールで、いちばん多いミスは' + pk.k + '（' + pl.length + '回のうち' + pk.n + '回）。' : far ? '' : '最初のパットの距離が未入力なので、距離が原因かどうかは分かりません。'), ev: three.slice(-12).reverse().map(function (x) { return { r: x.r, h: x.hi, s: null }; }), tip: pk && TRYP[pk.k] || '最初のパットは入れにいかず、カップの周り1mに止める' });
+    if (three.length) out.push({ type: 'putt', miss: pk && pk.k, title: '3パット', goal: 'を減らす', loss: ps ? pv : three.reduce(function (t, x) { return t + x.h.putts - 2; }, 0) - p.length * goalOf(K.three), sg: ps, n: p.length, rate: 0,
+      sub: nR + 'ラウンドで' + three.length + '回', text: '3パットした' + vs(three.length / p.length, K.three) + far + (pk ? '3パットしたホールで、いちばん多いミスは' + pk.k + '（' + pl.length + '回のうち' + pk.n + '回）。' : far ? '' : '最初のパットの距離が未入力なので、距離が原因かどうかは分かりません。'), ev: three.slice(-12).reverse().map(function (x) { return { r: x.r, h: x.hi, s: null }; }), tip: pk && TRYP[pk.k] || '最初のパットは入れにいかず、カップの周り1mに止める' });
     var done = holes.filter(function (x) { return x.h.putts != null && x.h.shots && x.h.shots.length; }).length;
     out.forEach(function (t) { if (t.sg && t.loss > 0 && done) { t.per = (t.loss / done * 18).toFixed(1); if (+t.per < K.minPer) { t.loss = 0; return; } t.text += (t.type === 'putt' ? 'パット全体で、' : '') + '1ラウンドあたり' + t.per + '打の損（推定）。'; } });
     return out;
@@ -269,7 +280,7 @@ var GolfBrain = (function () {
     var c = [];
     th.forEach(function (t) {
       if (t.type === 'short' && t.over > 0) c.push({ v: t.over * 2, title: t.title + 'が、よく乗っている', sub: t.sub, n: t.n });
-      if (t.type === 'sand' && t.rate >= K.sandGood && t.n >= K.sandMin) c.push({ v: t.rate - 0.6, title: 'バンカーから、よく出ている', sub: t.sub, n: t.n });
+      if (t.type === 'sand' && t.rate >= goalOf(K.sandOut) && t.n >= K.sandMin) c.push({ v: t.rate - 0.6, title: 'バンカーから、よく出ている', sub: t.sub, n: t.n });
       if (t.type === 'club' && t.rate >= 0.6 && !t.ob) c.push({ v: t.rate - 0.5 + Math.min(t.n, 20) / 100, title: t.club + 'が安定している', sub: t.n + '打のうち、グッドショットは' + Math.round(t.rate * t.n) + '打', n: t.n, club: t.club });
     });
     c.sort(function (a, b) { return b.v - a.v; });
@@ -316,7 +327,7 @@ var GolfBrain = (function () {
     'だるま落とし': { c: [['浮いた球の下をくぐっている', '打つ前に、球と地面のすき間を見たか'], ['上から打ちこんでいる', 'クラブを短く持って払うと減るか']], d: '低いティーに球をのせ、ティーを打たずに球だけを払って15球', g: '15球のうち12球、ティーが動かない' },
     'ショート': { c: [['乗せる場所ではなく、カップだけを見ている', '打つ前に、落とす場所を決めたか'], ['当たる前に振りがゆるむ', '振り終わりが、振り上げより小さくなっていないか']], d: '10y・20y・30yの目印を、少し越えた所に止める練習を10球ずつ', g: '30球のうち20球、目印を越える' },
     'オーバー': { c: [['転がる分を見ていない', '落ちた所から、何歩転がったか数える'], ['振り幅が決まっていない', '同じ距離を3球続けて、間かくがそろうか']], d: '落とす場所にタオルを置き、振り幅を変えずに10球。落ちた所から転がった歩数を覚える', g: '10球のうち6球、タオルの前後1歩に落ちる' },
-    '出なかった': { c: [['砂に当たったところで止めている', '最後まで振り切っているか'], ['砂に入る所が手前すぎる', '砂に線を引き、線からどこに入ったかを見る']], d: '砂に線を引き、球を置かずに線の上へ20回。そのあと、線の先に球を置いて10球', g: '10球のうち8球、1回で出る' },
+    '出なかった': { c: [['砂に当たったところで止めている', '最後まで振り切っているか'], ['砂に入る所が手前すぎる', '砂に線を引き、線からどこに入ったかを見る']], d: '砂に線を引き、球を置かずに線の上へ20回。そのあと、線の先に球を置いて10球', g: '10球のうち9球、1回で出る' },
     'その他ミス': { c: [['力みや、番手の迷い', '7割の力と、1つ大きい番手で減るか']], d: '1つ大きい番手を、7割の力で20球', g: '20球のうち14球、グッドショットと思える' }
   };
   var WHYP = {
