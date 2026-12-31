@@ -1,5 +1,5 @@
 // 画面と入力の担当
-const APP_VERSION = '1.11.0'; // アプリの名前を変えるときは index.html と manifest.json も直す
+const APP_VERSION = '1.12.0'; // アプリの名前を変えるときは index.html と manifest.json も直す
 const APP_NAME = 'The 19th';
 {
 const MASTER = ['1W','3W','4W','5W','7W','9W','2U','3U','4U','5U','6U','4I','5I','6I','7I','8I','9I','PW','UW','SW','48°','50°','52°','54°','56°','58°','60°'];
@@ -26,7 +26,9 @@ const TIPS = {
   sand: ['バンカーの入れ方', ['出なかった', '押すと1打と数え、同じ距離とクラブで次の打を用意します。出るまで、1打につき1回押すだけです'], ['ナイスアウト', 'うまく出た打。グッドショットとして数えます'], ['ショート・オーバーなど', '出たけれど、思った所に行かなかった打'], '打ち直しでクラブを替えたときは、下の「クラブ変更」を押します。'],
   ask: ['AIに相談する', '「AIに聞く」を押すと、集計を文章にまとめてGoogleのAI「Gemini」に送り、答えをこの画面に出します。押したときだけ送ります。', '渡るのは、日付、スコア、集計、クラブの距離です。名前とコース名は入りません。', 'ClaudeやChatGPTに聞きたいときは、「渡す文章・ほかのAIアプリ」から渡せます。', '最後のやりとりは、圏外でも読み返せます。', 'AIの答えは、まちがうことがあります。試すかどうかは、自分の感覚と合わせて決めてください。'],
   res: ['当たりの入れ方', 'アライメント（構えの向き）のズレとOB・池は、当たりより先に押します。', '当たりを押すと、次へ進みます。'],
-  sum: ['記録の直し方', '打を押すと、その打を直せます。'],
+  sum: ['記録の直し方', '打やパットを押すと、そこだけ直せます。', 'パット数がちがうときは「パットを直す」を押します。'],
+  putt: ['パットの振り返り方', ['読み間違い', '曲がる向きを、逆に読んだ'], ['読みが甘い', '向きは合っていたが、曲がり幅が足りなかった'], ['距離感ミス', '強すぎた、または弱すぎた'], ['インパクトミス', '芯を外した、押し出した、引っかけた'], ['アライメントミス', '構えた向きが、狙いより左・右にずれていた'], '当てはまるものが2つあるときは、大きいほうを1つ選びます。', '「グッドパット」は、狙いどおりに打てたパットです。入らなくても選べます。', '最後の1打は、カップインかOKを選びます。OKの1打も、パット数に入れておきます。'],
+  puttm: ['パットのミスの見方', '最後の1打（カップイン・OK）より前のパットのうち、振り返りを入れたものだけを数えています。', ['グッド率', '振り返ったパットのうち、グッドパットの割合'], ['1回目', 'その回数のうち、最初のパットで出た回数'], '行を押すと、新しい順に12件まで出ます。'],
   edit: ['コースの入れ方', 'スコアカードの数字を入れます。パーは押すと 3・4・5 と変わります。', '入れるたびに保存されます。'],
   backup: ['バックアップ', '記録は、このiPhoneの中だけにあります。ホーム画面のアイコンを消すと記録も消えるので、消す前に必ず書き出してください。', 'Safariのままで使うと、しばらく使わない間に記録が消えることがあります。共有ボタンの「ホーム画面に追加」から使ってください。'],
   carry: ['番手のキャリー', '転がりを含まない、ふだんの距離です。', '残り距離の見込み、飛距離の平均、分析の番手選びに使います。'],
@@ -122,6 +124,7 @@ function finish() {
 }
 // いまの打の前に、続けてバンカーから出なかった回数
 const stuck = () => { const h = hole(), s = st(); let n = 0; if (s.edit == null && s.cur.lie === 'バンカー') for (let i = h.shots.length - 1; i >= 0 && h.shots[i].res === '出なかった'; i--) n++; return n; };
+const nextPutt = () => { const s = st(); if (s.cur.one || !(s.cur.i < hole().putts - 1)) { s.cur = {}; go('sum'); } else s.cur.i++; };
 const act = {
   reclub: () => go('club'),
   lie: v => { st().cur.lie = v; go('dist'); },
@@ -132,7 +135,10 @@ const act = {
   al: v => { const c = st().cur; c.al = c.al === v ? null : v; },
   ob: () => { st().cur.ob = !st().cur.ob; },
   res: v => { st().cur.res = v; finish(); },
-  putts: v => { hole().putts = +v; st().cur = {}; go('sum'); },
+  // パット数を入れたら、1打ずつ振り返る。スコアはこの時点で決まるので、途中でやめてもよい
+  putts: v => { const h = hole(), n = +v, old = Stats.putts(h); h.putts = n; h.puttLog = Array.from({ length: n }, (_, i) => i < n - 1 && i < old.length - 1 ? old[i] : null); st().cur = { i: 0 }; go(n ? 'putt' : 'sum'); },
+  putt: v => { const h = hole(); h.puttLog = Stats.putts(h); h.puttLog[st().cur.i] = v; nextPutt(); },
+  pedit: v => { st().cur = { i: +v, one: true }; go('putt'); },
   par: v => { st().cur.par = +v; },
   setup: () => { // 初めてのコース：カードのヤードとして覚える
     const h = hole(), c = st().cur; h.par = c.par; h.yd = c.d;
@@ -148,7 +154,7 @@ const act = {
   },
   skip: () => {
     const h = hole(), s = st();
-    ({ lie: () => go('dist'), dist: () => { s.cur.d = null; go('club'); }, club: () => go('res'), res: finish, putts: () => go('sum'),
+    ({ lie: () => go('dist'), dist: () => { s.cur.d = null; go('club'); }, club: () => go('res'), res: finish, putts: () => go('sum'), putt: nextPutt,
       setup: () => { s.cur = { lie: 'ティー', d: null }; go('club'); }, today: () => { Object.assign(s, s.kept); delete s.kept; } })[s.step]?.();
   },
   edit: v => { const s = st(), h = hole(); if (!h.shots[v]) return; s.edit = +v; s.cur = { ...h.shots[v] }; go(+v ? 'lie' : 'club'); },
@@ -293,9 +299,15 @@ const V = {
         : but('res', 'グッド', good('グッドショット'), 'big" style="grid-column:1/-1')}${list.map(m => but('res', m[0], sv('0 0 100 62', m[2] && R.hand === '左' ? `<g transform="translate(100)scale(-1 1)">${m[1]}</g>` : m[1]) + `<b>${m[0]}</b>`, 'miss" style="grid-column:span 2')).join('')}</div>`;
   },
   putts: () => q('パット数は？') + `<div class="g put" style="grid-template:repeat(3,1fr)/1fr 1fr">${[1, 2, 3, 4, 5].map(n => but('putts', n, `<span class="n">${n}</span>`)).join('')}${but('putts', 0, '<span class="n">0</span><br>直接入った')}</div>`,
+  putt: (h, s) => {
+    const i = s.cur.i, now = Stats.putts(h)[i], end = i >= h.putts - 1, on = v => now === v ? ' sel' : '';
+    return q(i + 1 + '回目のパットは？', 'パット数 ' + h.putts, 'putt') + (end
+      ? `<div class="g" style="grid-template:repeat(2,minmax(0,1fr))/1fr">${but('putt', 'カップイン', CUP_ICON + 'カップイン', 'big end' + on('カップイン'))}${but('putt', 'OK', 'OK<small>入れたことにした</small>', 'big end ok' + on('OK'))}</div>`
+      : `<div class="g" style="grid-template:.8fr repeat(3,minmax(0,1fr))/1fr 1fr">${but('putt', 'グッド', CUP_ICON + 'グッドパット', 'big' + on('グッド') + '" style="grid-column:1/-1')}${PUTT_MISS.map(m => but('putt', m[0], sv('0 0 100 62', m[1]) + `<b>${m[2] || m[0]}</b>`, 'miss' + on(m[0]))).join('')}</div>`);
+  },
   sum: h => {
     const s = Stats.score(h), pn = Stats.pen(h), left = R.holes.filter(x => x.putts == null).length;
-    return q(U.h + 1 + '番ホール', '', 'sum') + `<div class="sum"><div class="sc"><span class="n mk ${s == null ? '' : mark(h)}">${s ?? '−'}</span><div><b>${s == null ? 'まだ途中' : rel(s - h.par)}</b><br>パット ${h.putts ?? '−'}　ペナルティ ${pn}</div></div>${h.shots.map((p, i) => { const f = Stats.flown(h, i); return but('edit', i, `<span class="n c">${esc(p.club || '−')}</span><span><b class="${p.res === 'グッド' && !p.ob ? '' : 'bad'}">${info([p.res || '未入力', p.ob && 'OB・池', p.al && 'アライメント' + p.al]).replace(/　/g, '・')}</b><small>${info([p.lie, p.d != null && '残り' + p.d + 'y'])}</small></span><span>${f ? `<span class="n y">${f.y}</span> y` : '−'}</span>`, 'sh'); }).join('')}<div class="row">${but('add', '', '打を足す')}${but('more', '', 'パットを直す')}</div><div class="row">${but('adj', -1, 'ペナルティ −')}${but('adj', 1, 'ペナルティ ＋')}</div></div><div style="padding:0 12px">${s == null ? but('add', '', '続きを入力', 'go') : but('next', '', U.h < 17 ? '次のホールへ' : left ? '残りのホールへ（あと' + left + '）' : live ? 'ラウンドを終える' : '18番まで見ました', 'go')}</div>`;
+    return q(U.h + 1 + '番ホール', '', 'sum') + `<div class="sum"><div class="sc"><span class="n mk ${s == null ? '' : mark(h)}">${s ?? '−'}</span><div><b>${s == null ? 'まだ途中' : rel(s - h.par)}</b><br>パット ${h.putts ?? '−'}　ペナルティ ${pn}</div></div>${h.shots.map((p, i) => { const f = Stats.flown(h, i); return but('edit', i, `<span class="n c">${esc(p.club || '−')}</span><span><b class="${p.res === 'グッド' && !p.ob ? '' : 'bad'}">${info([p.res || '未入力', p.ob && 'OB・池', p.al && 'アライメント' + p.al]).replace(/　/g, '・')}</b><small>${info([p.lie, p.d != null && '残り' + p.d + 'y'])}</small></span><span>${f ? `<span class="n y">${f.y}</span> y` : '−'}</span>`, 'sh'); }).join('')}${(h.puttLog || []).map((p, i) => but('pedit', i, `<small>パット</small><b class="${Stats.puttMiss(p) ? 'bad' : ''}">${i + 1}回目　${esc(p === 'グッド' ? 'グッドパット' : p || '未入力')}</b>`, 'sh pt')).join('')}<div class="row">${but('add', '', '打を足す')}${but('more', '', 'パットを直す')}</div><div class="row">${but('adj', -1, 'ペナルティ −')}${but('adj', 1, 'ペナルティ ＋')}</div></div><div style="padding:0 12px">${s == null ? but('add', '', '続きを入力', 'go') : but('next', '', U.h < 17 ? '次のホールへ' : left ? '残りのホールへ（あと' + left + '）' : live ? 'ラウンドを終える' : '18番まで見ました', 'go')}</div>`;
   }
 };
 function round() {
@@ -326,7 +338,7 @@ function sheetHtml() {
 const head = (t, b = 'top') => `<div class="top">${but('go', b, '戻る')}<h1>${t}</h1></div>` + (demo ? `<div class="bar"><span>架空の見本データです</span>${scr === 'ana' ? but('go', 'data', 'スコアとデータへ') : but('go', 'ana', '分析へ')}</div>` : '');
 const fewTag = f => f ? '<span class="few">まだ参考程度</span>' : '';
 function evList(ev) {
-  return ev.map(e => { const r = findR(e.r); if (!r) return ''; const h = r.holes[e.h], s = e.s != null ? h.shots[e.s] : null; return but('ev', e.r + '|' + e.h, `${md(r.date)}　${e.h + 1}番${e.s != null ? ' ' + (e.s + 1) + '打目' : ''}<br>${s ? info([s.club, s.lie, s.d != null && '残り' + s.d + 'y', s.res, s.ob && 'OB・池']) : 'パット ' + h.putts}`, 'ev'); }).join('');
+  return ev.map(e => { const r = findR(e.r); if (!r) return ''; const h = r.holes[e.h], s = e.s != null ? h.shots[e.s] : null; return but('ev', e.r + '|' + e.h, `${md(r.date)}　${e.h + 1}番${e.s != null ? ' ' + (e.s + 1) + '打目' : ''}<br>${s ? info([s.club, s.lie, s.d != null && '残り' + s.d + 'y', s.res, s.ob && 'OB・池']) : 'パット ' + h.putts + (h.puttLog?.some(p => p) ? '　' + h.puttLog.map((p, i) => '<span style="white-space:nowrap">' + (i ? '→ ' : '') + esc(p || '−') + '</span>').join(' ') : '')}`, 'ev'); }).join('');
 }
 const S = {
   round,
@@ -344,9 +356,9 @@ const S = {
     const rs = span === '最新' ? all.slice(-1) : span === '直近5' ? all.slice(-5) : all, pc = (a, b) => b ? Math.round(a / b * 100) + '%' : '−'; let b = '';
     if (tab === 'スコア') { const k = Stats.summary(rs), pr = Stats.rates(rs).par; b = `<div class="kp"><div><span class="n">${k.avg}</span>平均スコア</div><div><span class="n">${k.best}</span>ベスト</div><div><span class="n">${k.putts}</span>平均パット</div></div><div class="kp sub">${pr.map(x => `<div><span class="n">${x[1]}</span>パー${x[0]}の平均</div>`).join('')}</div><div class="ls">${rs.slice().reverse().map(r => { const t = Stats.total(r.holes); return but(cut ? 'delask' : 'view', r.id, `<span>${md(r.date)}<small>${esc(r.course)}${t.n < 18 ? '　' + t.n + 'ホール' : ''}</small></span><small>${cut ? '<b class="cut">消す</b>' : 'パット ' + t.putts}</small><span class="n">${t.n ? t.s : '−'}</span>`, 'lst'); }).join('')}</div>${demo ? '' : (cut ? '<p class="note">消したいラウンドを押してください。</p>' : '') + but('cut', '', cut ? '消すのをやめる' : 'ラウンドを消す', 'btn')}`; }
     if (tab === '率') { const x = Stats.rates(rs); b = '<div class="ls">' + x.rows.map(r => `<details class="rs"><summary><span>${r.k}</span><span class="n">${pc(r.a, r.b)}</span><small>${r.a}/${r.b}</small></summary><div class="hs">${r.ev.slice(-54).reverse().map(e => { const q = findR(e.r); return but('ev', e.r + '|' + e.h, `${q.date.slice(5).replace('-', '/').replace(/^0/, '').replace('/0', '/')}<br>${e.h + 1}番`, e.ok ? 'y' : ''); }).join('')}</div></details>`).join('') + x.nums.map(v => `<div class="rs"><div class="sm1"><span>${v[0]}</span><span class="n">${v[1]}</span><small></small></div></div>`).join('') + '</div>'; }
-    if (tab === 'ミス') { const u = Stats.misses(rs).used, cs = [...MASTER.filter(c => u[c]), ...Object.keys(u).filter(c => !MASTER.includes(c))]; if (mclub && !cs.includes(mclub)) mclub = ''; const m = Stats.misses(rs, mclub); b = `<div class="tabs">${but('mclub', '', 'すべて', mclub ? '' : 'on')}${cs.map(c => but('mclub', c, esc(c), c === mclub ? 'on' : '')).join('')}</div><div class="kp"><div><span class="n">${pc(m.good, m.n)}</span>グッド率</div><div><span class="n">${m.good}</span>グッド</div><div><span class="n">${m.n - m.good}</span>ミス</div></div>${m.rows.length ? `<div class="ls"><div class="ms hr"><div class="sm1"><span>種類</span><span>${mclub ? '' : '多いクラブ'}</span><span>割合</span><span>回数</span></div></div>${m.rows.map(x => `<details class="ms"><summary><span>${esc(x.k)}</span><small>${mclub ? '' : esc(x.club)}</small><small>${pc(x.n, m.n)}</small><span class="n">${x.n}</span></summary><div class="evs">${evList(x.ev.slice(-12).reverse())}</div></details>`).join('')}</div>` : '<div class="empty">ミスの記録はありません</div>'}`; }
+    if (tab === 'ミス') { const u = Stats.misses(rs).used, cs = [...MASTER.filter(c => u[c]), ...Object.keys(u).filter(c => !MASTER.includes(c))]; const pm = Stats.puttMisses(rs), P = 'パット'; if (mclub && !cs.includes(mclub) && !(mclub === P && pm.n)) mclub = ''; const pt = mclub === P, m = pt ? pm : Stats.misses(rs, mclub); b = `<div class="tabs">${but('mclub', '', 'すべて', mclub ? '' : 'on')}${pm.n ? but('mclub', P, P, pt ? 'on' : '') : ''}${cs.map(c => but('mclub', c, esc(c), c === mclub ? 'on' : '')).join('')}</div><div class="kp"><div><span class="n">${pc(m.good, m.n)}</span>グッド率</div><div><span class="n">${m.good}</span>グッド</div><div><span class="n">${m.n - m.good}</span>ミス</div></div>${m.rows.length ? `<div class="ls"><div class="ms hr"><div class="sm1"><span>種類</span><span>${pt ? '1回目' : mclub ? '' : '多いクラブ'}</span><span>割合</span><span>回数</span></div></div>${m.rows.map(x => `<details class="ms"><summary><span>${esc(x.k)}</span><small>${pt ? x.first : mclub ? '' : esc(x.club)}</small><small>${pc(x.n, m.n)}</small><span class="n">${x.n}</span></summary><div class="evs">${evList(x.ev.slice(-12).reverse())}</div></details>`).join('')}</div>` : '<div class="empty">ミスの記録はありません</div>'}`; }
     if (tab === '飛距離') { const c = Stats.clubs(rs, set.carry), ks = [...MASTER.filter(x => c[x]), ...Object.keys(c).filter(x => !MASTER.includes(x))]; b = ks.length ? `<table class="fly"><tr><th>クラブ</th><th>打数</th><th>設定キャリー</th><th>最長</th><th>平均</th></tr>${ks.map(x => `<tr><td><span class="n">${esc(x)}</span></td><td>${c[x].n}</td><td>${set.carry[x] > 0 ? set.carry[x] + 'y' : '−'}</td><td>${c[x].max}y</td><td><span class="n">${c[x].avg}</span>y</td></tr>`).join('')}</table>` : '<div class="empty">まだ計算できる打がありません</div>'; }
-    return head('スコアとデータ') + `<div class="pg rd"><div class="seg four">${['スコア', '率', 'ミス', '飛距離'].map(x => but('tab', x, x, x === tab ? 'on' : '')).join('')}</div><div class="sp">${['最新', '直近5', '全部'].map(x => but('span', x, x === '直近5' ? '直近5ラウンド' : x, x === span ? 'on' : '')).join('')}${tip(tab)}</div>${b}</div>`;
+    return head('スコアとデータ') + `<div class="pg rd"><div class="seg four">${['スコア', '率', 'ミス', '飛距離'].map(x => but('tab', x, x, x === tab ? 'on' : '')).join('')}</div><div class="sp">${['最新', '直近5', '全部'].map(x => but('span', x, x === '直近5' ? '直近5ラウンド' : x, x === span ? 'on' : '')).join('')}${tip(tab === 'ミス' && mclub === 'パット' ? 'puttm' : tab)}</div>${b}</div>`;
   },
   ana: () => {
     const rank = (t, l) => l && l.length ? `<h3>${t}${tip('clubs')}</h3><div class="ls">${l.map(c => `<details class="rs"><summary><span><span class="n">${esc(c.club)}</span><small>${c.miss ? '多いミス　' + esc(c.miss) + ' ' + c.missN + '回' : 'ミスなし'}${c.few ? '　まだ参考程度' : ''}</small></span><span class="n">${Math.round(c.hit / c.n * 100)}%</span><small>${c.hit}/${c.n}</small></summary><div class="evs">${evList(c.ev)}</div></details>`).join('')}</div>` : '';
@@ -406,7 +418,7 @@ app.addEventListener('click', e => {
   // 画面が切りかわった直後の「二度押し」で、次の質問に答えてしまうのを防ぐ
   if (e.isTrusted && act[a] && lastStep !== '' && Date.now() - lastAt < 220 && a !== 'adj' && a !== 'al' && a !== 'ob' && a !== 'par') return;
   try {
-    if (scr === 'round' && act[a]) { const s0 = U.h + st().step; remember(); act[a](v); persist(); lastStep = s0 === U.h + st().step && a !== 'res' ? '' : a; lastAt = Date.now(); }
+    if (scr === 'round' && act[a]) { const s0 = U.h + st().step; remember(); act[a](v); persist(); lastStep = s0 === U.h + st().step && a !== 'res' && a !== 'putt' ? '' : a; lastAt = Date.now(); }
     else if (nav[a]) nav[a](v);
     else return;
   } catch (x) { console.error(x); toast('うまく動きませんでした。もう一度押してください。'); if (R && !U) { R = null; scr = 'top'; } }

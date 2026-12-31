@@ -21,9 +21,11 @@ const Consult = (() => {
     add('率', [...r.rows.map(x => x.k + ' ' + pc(x.a, x.b) + '：' + x.note), ...r.nums.map(x => x[0] + ' ' + x[1])]);
     add('クラブごと', Object.keys(m.used).sort((a, b) => m.used[b] - m.used[a]).map(c => { const q = Stats.misses(rounds, c), f = fly[c]; return c + '：グッドショット ' + pc(q.good, q.n) + (carry[c] > 0 ? '、ふだんのキャリー ' + carry[c] : '') + (f ? '、実際の平均 ' + f.avg + '（転がり込み、' + f.n + '打）' : '') + (q.rows.length ? '、ミスは ' + q.rows.slice(0, 4).map(x => x.k + x.n).join('・') : ''); }));
     add('ミス全体（当たりを記録した' + m.n + '打のうち）', m.rows.map(x => x.k + ' ' + x.n + '回、多いクラブは' + x.club));
+    const pm = Stats.puttMisses(rounds);
+    if (pm.n) add('パットのミス（最後の1打より前の、振り返った' + pm.n + '回のうち）', ['狙いどおりに打てた ' + pm.good + '回', ...pm.rows.map(x => x.k + ' ' + x.n + '回、うち1回目のパットで' + x.first + '回')]);
     if (brain) add('アプリの自動分析（参考）', [brain.issue && '次の課題：' + brain.issue.title + '。' + brain.issue.sub, ...brain.practice.map((p, i) => '優先順位' + (i + 1) + '：' + p.title + '。' + p.sub + '。' + p.text)].filter(Boolean));
-    if (rounds.length === 1) add('全ホールの記録（残り距離・ライ・クラブ・当たり）', rounds[0].holes.map((h, i) => h.shots.length ? (i + 1) + '番 パー' + h.par + '、スコア ' + (Stats.score(h) ?? '途中') + '、パット ' + (h.putts ?? '−') + '：' + h.shots.map(s => [s.d != null ? s.d + 'y' : '', s.lie, s.club, s.res, s.al && '構えが' + s.al + '向き', s.ob && 'OB・池'].filter(Boolean).join(' ')).join(' → ') : '').filter(Boolean));
-    add('記録の決まり', ['グッドショットかどうかは、本人の感覚', 'パットの距離、風、傾斜の向き、スイングの映像は記録していない', '「出なかった」は、バンカーから出なかった打', '構えの向き（アライメント）は、目標に対して体が向いていた側']);
+    if (rounds.length === 1) add('全ホールの記録（残り距離・ライ・クラブ・当たり）', rounds[0].holes.map((h, i) => h.shots.length ? (i + 1) + '番 パー' + h.par + '、スコア ' + (Stats.score(h) ?? '途中') + '、パット ' + (h.putts ?? '−') + (Stats.putts(h).some(p => p) ? '（' + Stats.putts(h).map((p, i) => (i + 1) + '回目 ' + (p || '未入力')).join('、') + '）' : '') + '：' + h.shots.map(s => [s.d != null ? s.d + 'y' : '', s.lie, s.club, s.res, s.al && '構えが' + s.al + '向き', s.ob && 'OB・池'].filter(Boolean).join(' ')).join(' → ') : '').filter(Boolean));
+    add('記録の決まり', ['グッドショットかどうかは、本人の感覚', 'パットの距離、風、傾斜の向き、スイングの映像は記録していない', 'パットの「読み間違い」は曲がる向きを逆に読んだこと、「読みが甘い」は曲がり幅の見積もりが足りなかったこと、「OK」は最後の1打を入れたことにしたもの', '「出なかった」は、バンカーから出なかった打', '構えの向き（アライメント）は、目標に対して体が向いていた側']);
     return L.join('\n');
   }
   return { ASK, text };

@@ -36,3 +36,15 @@ MISS[3],MISS[6],MISS[7],MISS[8]];
 // グリーン周りのバンカーで出すミス（「出なかった」は大きいボタンにする）
 const MISS_SAND=[MISS_SHORT[2],MISS_SHORT[3],MISS_SHORT[4],MISS[3],MISS[6],MISS[7]];
 const SAND_ICON=sv('0 0 46 46','<path d="M3 18H12Q16 40 30 38T43 18" fill="none" stroke="#f2dda3" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 27Q19 12 25 27" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 6"/><circle cx="27" cy="31" r="4.5" fill="#fff"/>');
+
+// パットの反省（上から見た絵。[記録する名前, 絵, ボタンの文字]）。点線＝正しい道、赤＝実際
+const cup='<circle cx="50" cy="11" r="7" fill="#18210f"/>',way=d=>'<path d="'+d+'" stroke="#9a9078" stroke-width="2.5" stroke-dasharray="3 5" fill="none"/>';
+const face0=a=>'<g transform="rotate('+a+' 50 46)"><path d="M36 53H64" stroke="#565c48" stroke-width="6" stroke-linecap="round"/>'+line('M50 44V20M43 27L50 19L57 27')+'</g>';
+const PUTT_MISS=[
+['読み間違い',cup+way('M50 54C76 42 74 20 57 13')+line('M50 54C58 40 74 28 90 20')+b(50,54)],
+['読みが甘い',cup+way('M50 54C78 42 76 18 57 12')+line('M50 54C60 38 52 22 32 10')+b(50,54)],
+['距離感ミス','<circle cx="54" cy="31" r="8" fill="#18210f"/>'+line('M8 31H34M27 24L35 31L27 38')+way('M64 31H86')+b(91,31)],
+['インパクトミス','<path d="M22 44H66" stroke="#565c48" stroke-width="11" stroke-linecap="round"/><path d="M44 38V50" stroke="#fff" stroke-width="3"/>'+line('M72 20L80 10M79 27L91 22M62 17L63 5')+b(65,31)],
+['アライメントミス 左',cup+way('M50 50V20')+face0(-24),'アライメント<br>← 左'],
+['アライメントミス 右',cup+way('M50 50V20')+face0(24),'アライメント<br>右 →']];
+const CUP_ICON=sv('0 0 46 46','<ellipse cx="29" cy="36" rx="13" ry="5" fill="#0006"/><path d="M29 36V6" stroke="#fff" stroke-width="2.5"/><path d="M29 6l13 5l-13 5z" fill="#f1cf9c"/><circle cx="9" cy="33" r="5" fill="#fff"/>');

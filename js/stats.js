@@ -3,6 +3,15 @@ const Stats = (() => {
   const pen = h => Math.max(0, h.shots.filter(s => s.ob).length + (h.adj || 0));
   const score = h => h.putts == null ? null : h.shots.length + h.putts + pen(h);
   const total = holes => { const d = holes.filter(h => h.putts != null); return { n: d.length, s: d.reduce((t, h) => t + score(h), 0), r: d.reduce((t, h) => t + score(h) - h.par, 0), putts: d.reduce((t, h) => t + h.putts, 0) }; };
+  // パットの振り返り。パット数と同じ長さの一覧にそろえる（入れていない所は null）。最後の1打はカップインか OK
+  const putts = h => Array.from({ length: h.putts || 0 }, (_, i) => (Array.isArray(h.puttLog) && h.puttLog[i]) || null);
+  const puttMiss = p => !!p && !['グッド', 'カップイン', 'OK'].includes(p);
+  // パットのミスの数。最後の1打より前で、振り返りを入れたものだけ。first＝1回目のパットで出た数
+  function puttMisses(rounds) {
+    const m = {}; let n = 0, good = 0;
+    rounds.forEach(r => r.holes.forEach((h, hi) => putts(h).slice(0, -1).forEach((p, i) => { if (!p) return; n++; if (!puttMiss(p)) { good++; return; } const x = m[p] ||= { k: p, n: 0, first: 0, ev: [] }; x.n++; if (!i) x.first++; x.ev.push({ r: r.id, h: hi, s: null }); })));
+    return { n, good, rows: Object.values(m).sort((a, b) => b.n - a.n) };
+  }
   // 飛距離
   function flown(h, i) {
     const s = h.shots[i]; if (!s || s.ob || s.d == null) return null;
@@ -61,6 +70,6 @@ const Stats = (() => {
     const f = rounds.map(r => total(r.holes)).filter(t => t.n === 18), avg = k => f.length ? (f.reduce((t, x) => t + x[k], 0) / f.length).toFixed(1) : '−';
     return { n: f.length, avg: avg('s'), best: f.length ? Math.min(...f.map(t => t.s)) : '−', putts: avg('putts') };
   }
-  return { pen, score, total, flown, clubs, misses, sand, rates, summary };
+  return { putts, puttMiss, puttMisses, pen, score, total, flown, clubs, misses, sand, rates, summary };
 })();
 if (typeof module !== 'undefined') module.exports = Stats;

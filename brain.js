@@ -7,7 +7,7 @@
    ============================================================ */
 var GolfBrain = (function () {
   'use strict';
-  var VERSION = '1.4.0';
+  var VERSION = '1.5.0';
 
   /* ---------- 判定の基準値（ここだけ直せば、考え方を調整できます） ---------- */
   var K = {
@@ -71,6 +71,24 @@ var GolfBrain = (function () {
     '出なかった': 'ボールの5cm手前の砂にヘッドを入れ、止めずに最後まで振り抜く',
     'その他ミス': '1つ大きいクラブを、8割の力で打つ'
   };
+
+  /* ---------- パットのミスごとの「次に試すこと」 ---------- */
+  var TRYP = {
+    '読み間違い': 'カップの反対側からも見て、曲がる向きを決めてから構える',
+    '読みが甘い': '思った曲がり幅より多めに見て、カップの高い側を狙う',
+    '距離感ミス': 'カップを見ながら素振りを3回して、その振り幅のまま打つ',
+    'インパクトミス': '振り幅を小さめにして、打ち終わるまで頭を動かさない',
+    'アライメントミス': 'ボールの先30cmに目印を決め、先にパターの面を合わせてから足を決める'
+  };
+  // 最後の1打より前のパットで、振り返りを入れたもの。k はミスの種類（左右はまとめる）、good は狙いどおり
+  function puttList(holes) {
+    var a = [];
+    holes.forEach(function (x) {
+      var l = x.h.puttLog; if (!l || !l.length || !(x.h.putts > 1)) return;
+      for (var i = 0; i < x.h.putts - 1; i++) if (typeof l[i] === 'string' && l[i]) a.push({ k: l[i].split(' ')[0], raw: l[i], i: i, good: l[i] === 'グッド', three: x.h.putts >= 3 });
+    });
+    return a;
+  }
 
   /* ---------- ここから下は計算 ---------- */
   function list(rounds) { // すべての打を、周りの情報つきで1列に並べる
@@ -155,8 +173,9 @@ var GolfBrain = (function () {
     if (sv.length >= K.ignoreShots) out.push({ type: 'sand', title: 'バンカー脱出', goal: 'を1打で決める', loss: tot - sv.length, n: sv.length, rate: one.length / sv.length,
       sub: sv.length + '回入って、1打で出たのは' + one.length + '回', text: '出るまでに、平均' + (tot / sv.length).toFixed(1) + '打かかっています。', ev: evs(sv.filter(function (v) { return v.length > 1; }).map(function (v) { return v[0]; })), tip: 'バンカーでは、' + TRY['出なかった'] });
     var p = holes.filter(function (x) { return x.h.putts != null; }), three = p.filter(function (x) { return x.h.putts >= 3; });
+    var pl = puttList(three).filter(function (x) { return !x.good; }), pk = topKey(pl, function (x) { return x.k; });
     if (three.length) out.push({ type: 'putt', title: '3パット', goal: 'を減らす', loss: three.reduce(function (t, x) { return t + x.h.putts - 2; }, 0), n: p.length, rate: 0,
-      sub: nR + 'ラウンドで' + three.length + '回', text: '最初のパットの距離は記録していないので、距離が原因かどうかは分かりません。', ev: three.slice(-12).reverse().map(function (x) { return { r: x.r, h: x.hi, s: null }; }), tip: '最初のパットは入れにいかず、カップの周り1mに止める' });
+      sub: nR + 'ラウンドで' + three.length + '回', text: pk ? '3パットしたホールで、いちばん多いミスは' + pk.k + '（' + pl.length + '回のうち' + pk.n + '回）。' : '最初のパットの距離は記録していないので、距離が原因かどうかは分かりません。', ev: three.slice(-12).reverse().map(function (x) { return { r: x.r, h: x.hi, s: null }; }), tip: pk && TRYP[pk.k] || '最初のパットは入れにいかず、カップの周り1mに止める' });
     return out;
   }
   // 番手選び：設定のキャリーと残り距離を比べる（グリーンを狙える距離の打だけ）
@@ -209,7 +228,9 @@ var GolfBrain = (function () {
     var pen = H.reduce(function (t, x) { return t + pens(x.h); }, 0), tp = H.reduce(function (t, x) { return t + Math.max(0, x.h.putts - 2); }, 0);
     var over = H.reduce(function (t, x) { return t + toGreen(x.h) + x.h.putts - x.h.par; }, 0);
     var choice = cc.small.length + cc.fit.length ? [{ title: '番手選び（グッドショットだけ）', rows: [['キャリーが足りる番手で、乗った', cc.onF + '/' + cc.fit.length + '（' + pct(cc.onF, cc.fit.length) + '）'], ['キャリーが足りない番手で、乗った', cc.onS + '/' + cc.small.length + '（' + pct(cc.onS, cc.small.length) + '）']] }] : [];
-    return choice.concat([
+    var pa = puttList(H), pg = group(pa, function (x) { return x.good ? 'グッドパット' : x.raw; }), row = function (k) { return [k, pg[k].length + '/' + pa.length + '（' + pct(pg[k].length, pa.length) + '）']; };
+    var putt = pa.length ? [{ title: 'パットの振り返り（最後の1打より前）', rows: Object.keys(pg).sort(function (a, b) { return pg[b].length - pg[a].length; }).map(row) }] : [];
+    return choice.concat(putt, [
       { title: 'パーオン狙いと、ミス後のボギーオン', rows: [['ミスなしのホールでパーオン', par.length + '/' + clean.length + '（' + pct(par.length, clean.length) + '）'], ['ミスしたホールでボギーオン', bog.length + '/' + dirty.length + '（' + pct(bog.length, dirty.length) + '）']] },
       { title: 'ミスのすぐ後の打', rows: [['ミスの後に、またミス', bad(aft) + '/' + aft.length + '（' + pct(bad(aft), aft.length) + '）'], ['グッドの後にミス', bad(aftG) + '/' + aftG.length + '（' + pct(bad(aftG), aftG.length) + '）']] },
       { title: 'スコアを落とした原因', rows: [['パーより多く打った数', String(over)], ['うち ペナルティ', String(pen)], ['うち 3パット以上', String(tp)], ['うち ショットなど残り', String(over - pen - tp)]] },

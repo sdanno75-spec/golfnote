@@ -4,6 +4,8 @@ function makeSampleRounds() {
   const pick = a => a[Math.floor(rnd() * a.length)];
   const AVG = { '1W': 208, '5W': 178, '5U': 166, '6U': 157, '6I': 147, '7I': 137, '8I': 127, '9I': 117, 'PW': 106, 'UW': 95, '54°': 80, '58°': 65 };
   const CUT = { 'ダフリ': .4, 'トップ': .5, 'テンプラ': .6, 'シャンク': .3, 'チャックリ': .3, 'だるま落とし': .35, 'ショート': .7, 'オーバー': 1.3, 'スライス': .88, 'フック': .9 };
+  let seed2 = 11; const rnd2 = () => (seed2 = seed2 * 16807 % 2147483647) / 2147483647; // パットの振り返り用。ほかの数字を変えないよう別にする
+  const puttLog = n => Array.from({ length: n }, (_, i) => { const x = rnd2(); return i === n - 1 ? (x < .6 ? 'カップイン' : 'OK') : n === 2 && x < .35 ? 'グッド' : ['距離感ミス', '距離感ミス', '読みが甘い', '読みが甘い', '読み間違い', 'インパクトミス', 'アライメントミス 右', 'アライメントミス 左'][Math.floor(rnd2() * 8)]; });
   return ['2026-08-30', '2026-09-13', '2026-09-27', '2026-10-11', '2026-10-25', '2026-11-08', '2026-11-22', '2026-12-06'].map((date, k) => {
     const c = BUILTIN_COURSES[k % 2];
     const holes = c.par.map((par, i) => {
@@ -24,7 +26,8 @@ function makeSampleRounds() {
         if (left < 14 && !(bad && near)) break;
         d = Math.max(8, left); lie = d < 45 && !near && rnd() < .18 ? 'バンカー' : d < 45 ? '花道・カラー' : bad ? 'ラフ' : 'フェアウェイ';
       }
-      return { par, yd, today, shots, putts: rnd() < .14 ? 3 : rnd() < .25 ? 1 : 2, adj: 0 };
+      const putts = rnd() < .14 ? 3 : rnd() < .25 ? 1 : 2;
+      return { par, yd, today, shots, putts, puttLog: puttLog(putts), adj: 0 };
     });
     const t = new Date(date + 'T08:00:00').getTime();
     return { id: 'sample-' + (k + 1), v: 1, date, course: c.name, courseId: c.id, tee: c.tees[0].name, hand: '左', startedAt: t, endedAt: t + 18e6, updatedAt: t + 18e6, sample: true, holes };

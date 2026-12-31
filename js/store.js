@@ -18,7 +18,7 @@ const Store = (() => {
     if (!r || typeof r !== 'object' || typeof r.id !== 'string' || !/^[\w-]{1,60}$/.test(r.id) || !Array.isArray(r.holes)) return null;
     const holes = Array.from({ length: 18 }, (_, i) => {
       const h = r.holes[i] && typeof r.holes[i] === 'object' ? r.holes[i] : {};
-      return { ...h, par: num(h.par, 3, 6) ?? 4, yd: num(h.yd, 1, 999), today: num(h.today, 1, 999), putts: num(h.putts, 0, 20), adj: num(h.adj, -20, 20) ?? 0, shots: Array.isArray(h.shots) ? h.shots.slice(0, 40).map(shot) : [] };
+      return { ...h, par: num(h.par, 3, 6) ?? 4, yd: num(h.yd, 1, 999), today: num(h.today, 1, 999), putts: num(h.putts, 0, 20), puttLog: Array.isArray(h.puttLog) && num(h.putts, 0, 20) != null ? Array.from({ length: num(h.putts, 0, 20) }, (_, i) => str(h.puttLog[i])) : null, adj: num(h.adj, -20, 20) ?? 0, shots: Array.isArray(h.shots) ? h.shots.slice(0, 40).map(shot) : [] };
     });
     return { ...r, v: num(r.v, 1, 999) ?? 1, date: /^\d{4}-\d\d-\d\d$/.test(r.date) ? r.date : '2000-01-01', course: str(r.course) || 'コース', courseId: str(r.courseId), tee: str(r.tee), hand: r.hand === '右' ? '右' : '左', updatedAt: num(r.updatedAt, 0, 9e15) ?? 0, startedAt: num(r.startedAt, 0, 9e15) ?? 0, endedAt: num(r.endedAt, 0, 9e15), holes };
   }
