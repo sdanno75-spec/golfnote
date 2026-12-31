@@ -7,7 +7,7 @@
    ============================================================ */
 var GolfBrain = (function () {
   'use strict';
-  var VERSION = '1.5.0';
+  var VERSION = '1.5.1';
 
   /* ---------- 判定の基準値（ここだけ直せば、考え方を調整できます） ---------- */
   var K = {
@@ -174,8 +174,10 @@ var GolfBrain = (function () {
       sub: sv.length + '回入って、1打で出たのは' + one.length + '回', text: '出るまでに、平均' + (tot / sv.length).toFixed(1) + '打かかっています。', ev: evs(sv.filter(function (v) { return v.length > 1; }).map(function (v) { return v[0]; })), tip: 'バンカーでは、' + TRY['出なかった'] });
     var p = holes.filter(function (x) { return x.h.putts != null; }), three = p.filter(function (x) { return x.h.putts >= 3; });
     var pl = puttList(three).filter(function (x) { return !x.good; }), pk = topKey(pl, function (x) { return x.k; });
+    var fd = three.map(function (x) { return x.h.puttD && x.h.puttD[0]; }).filter(function (d) { return typeof d === 'number' && d > 0; });
+    var far = fd.length ? '3パットしたホールの1回目は、平均' + (fd.reduce(function (t, d) { return t + d; }, 0) / fd.length).toFixed(1) + 'mから。' : '';
     if (three.length) out.push({ type: 'putt', title: '3パット', goal: 'を減らす', loss: three.reduce(function (t, x) { return t + x.h.putts - 2; }, 0), n: p.length, rate: 0,
-      sub: nR + 'ラウンドで' + three.length + '回', text: pk ? '3パットしたホールで、いちばん多いミスは' + pk.k + '（' + pl.length + '回のうち' + pk.n + '回）。' : '最初のパットの距離は記録していないので、距離が原因かどうかは分かりません。', ev: three.slice(-12).reverse().map(function (x) { return { r: x.r, h: x.hi, s: null }; }), tip: pk && TRYP[pk.k] || '最初のパットは入れにいかず、カップの周り1mに止める' });
+      sub: nR + 'ラウンドで' + three.length + '回', text: far + (pk ? '3パットしたホールで、いちばん多いミスは' + pk.k + '（' + pl.length + '回のうち' + pk.n + '回）。' : far ? '' : '最初のパットの距離が未入力なので、距離が原因かどうかは分かりません。'), ev: three.slice(-12).reverse().map(function (x) { return { r: x.r, h: x.hi, s: null }; }), tip: pk && TRYP[pk.k] || '最初のパットは入れにいかず、カップの周り1mに止める' });
     return out;
   }
   // 番手選び：設定のキャリーと残り距離を比べる（グリーンを狙える距離の打だけ）

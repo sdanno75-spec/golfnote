@@ -5,6 +5,19 @@ const Stats = (() => {
   const total = holes => { const d = holes.filter(h => h.putts != null); return { n: d.length, s: d.reduce((t, h) => t + score(h), 0), r: d.reduce((t, h) => t + score(h) - h.par, 0), putts: d.reduce((t, h) => t + h.putts, 0) }; };
   // パットの振り返り。パット数と同じ長さの一覧にそろえる（入れていない所は null）。最後の1打はカップインか OK
   const putts = h => Array.from({ length: h.putts || 0 }, (_, i) => (Array.isArray(h.puttLog) && h.puttLog[i]) || null);
+  // パットを打つ前の、カップまでの距離（m）。パット数と同じ長さにそろえる（入れていない所は null）
+  const puttD = h => Array.from({ length: h.putts || 0 }, (_, i) => { const d = Array.isArray(h.puttD) ? h.puttD[i] : null; return typeof d === 'number' && d > 0 ? d : null; });
+  // 距離ごとのパット。a/b＝入った数／入ったか外れたか分かる数（OK は数えない）、rest＝外れた後に残った距離の平均、t/f＝3パット以上／1回目だった数
+  const BAND = [[1, '1mまで'], [2, '1.5〜2m'], [3, '2.5〜3m'], [5, '3.5〜5m'], [10, '5.5〜10m'], [1e3, '10m超']];
+  function puttDist(rounds) {
+    const m = BAND.map(x => ({ k: x[1], n: 0, a: 0, b: 0, r: [], t: 0, f: 0 }));
+    rounds.forEach(r => r.holes.forEach(h => { const D = puttD(h), L = putts(h); D.forEach((d, i) => {
+      if (d == null) return; const x = m[BAND.findIndex(b => d <= b[0])], last = i === D.length - 1; x.n++;
+      if (!last) { x.b++; if (D[i + 1] != null) x.r.push(D[i + 1]); } else if (L[i] === 'カップイン') { x.a++; x.b++; }
+      if (!i) { x.f++; if (D.length >= 3) x.t++; }
+    }); }));
+    return m.filter(x => x.n).map(({ r, ...x }) => ({ ...x, rest: r.length ? (r.reduce((t, v) => t + v, 0) / r.length).toFixed(1) : null }));
+  }
   const puttMiss = p => !!p && !['グッド', 'カップイン', 'OK'].includes(p);
   // パットのミスの数。最後の1打より前で、振り返りを入れたものだけ。first＝1回目のパットで出た数
   function puttMisses(rounds) {
@@ -62,7 +75,7 @@ const Stats = (() => {
         mk('サンドセーブ', 'グリーン周りのバンカーから、パットも入れて2打以内', sd.filter(x => x.v.near), x => score(x.h) - x.v.i - x.h.shots.slice(0, x.v.i).filter(s => s.ob).length - (x.h.adj || 0) <= 2),
         mk('3パット', '少ないほど良い', H, x => x.h.putts >= 3)
       ],
-      nums: [['バンカーから出るまでの打数', avg(sd.map(x => x.v.n))], ['パーオン時の平均パット', avg(gp.map(x => x.h.putts))], ['OB・池（18ホールあたり）', H.length ? (ob / H.length * 18).toFixed(1) : '−']],
+      nums: [['バンカーから出るまでの打数', avg(sd.map(x => x.v.n))], ['パーオン時の平均パット', avg(gp.map(x => x.h.putts))], ...(ap => ap.length ? [['80y以下から乗せて残った距離', avg(ap) + 'm']] : [])(appr.filter(x => x.on80).map(x => puttD(x.h)[0]).filter(d => d != null)), ['OB・池（18ホールあたり）', H.length ? (ob / H.length * 18).toFixed(1) : '−']],
       par: [3, 4, 5].map(p => { const l = rounds.flatMap(r => r.holes).filter(h => h.par === p && h.putts != null); return [p, avg(l.map(score))]; })
     };
   }
@@ -70,6 +83,6 @@ const Stats = (() => {
     const f = rounds.map(r => total(r.holes)).filter(t => t.n === 18), avg = k => f.length ? (f.reduce((t, x) => t + x[k], 0) / f.length).toFixed(1) : '−';
     return { n: f.length, avg: avg('s'), best: f.length ? Math.min(...f.map(t => t.s)) : '−', putts: avg('putts') };
   }
-  return { putts, puttMiss, puttMisses, pen, score, total, flown, clubs, misses, sand, rates, summary };
+  return { putts, puttD, puttDist, puttMiss, puttMisses, pen, score, total, flown, clubs, misses, sand, rates, summary };
 })();
 if (typeof module !== 'undefined') module.exports = Stats;

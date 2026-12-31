@@ -7,6 +7,7 @@ const Store = (() => {
   const del = k => { try { localStorage.removeItem(P + k); } catch {} };
   const keys = pre => { const a = []; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith(P + pre)) a.push(k.slice(P.length)); } } catch {} return a; };
   const num = (v, lo, hi) => typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v))) : null;
+  const meter = v => typeof v === 'number' && isFinite(v) ? Math.max(.5, Math.min(60, Math.round(v * 2) / 2)) : null; // パットの距離。50cmきざみ
   const str = v => typeof v === 'string' && v ? v.slice(0, 60) : null;
 
   // 古い記録や復元した記録を、今の画面で読める形にそろえる（足りない項目は null）
@@ -18,7 +19,7 @@ const Store = (() => {
     if (!r || typeof r !== 'object' || typeof r.id !== 'string' || !/^[\w-]{1,60}$/.test(r.id) || !Array.isArray(r.holes)) return null;
     const holes = Array.from({ length: 18 }, (_, i) => {
       const h = r.holes[i] && typeof r.holes[i] === 'object' ? r.holes[i] : {};
-      return { ...h, par: num(h.par, 3, 6) ?? 4, yd: num(h.yd, 1, 999), today: num(h.today, 1, 999), putts: num(h.putts, 0, 20), puttLog: Array.isArray(h.puttLog) && num(h.putts, 0, 20) != null ? Array.from({ length: num(h.putts, 0, 20) }, (_, i) => str(h.puttLog[i])) : null, talk: typeof h.talk === 'string' && h.talk ? h.talk.slice(0, 1000) : null, talkDone: !!h.talkDone, adj: num(h.adj, -20, 20) ?? 0, shots: Array.isArray(h.shots) ? h.shots.slice(0, 40).map(shot) : [] };
+      return { ...h, par: num(h.par, 3, 6) ?? 4, yd: num(h.yd, 1, 999), today: num(h.today, 1, 999), putts: num(h.putts, 0, 20), puttLog: Array.isArray(h.puttLog) && num(h.putts, 0, 20) != null ? Array.from({ length: num(h.putts, 0, 20) }, (_, i) => str(h.puttLog[i])) : null, puttD: Array.isArray(h.puttD) && num(h.putts, 0, 20) != null ? Array.from({ length: num(h.putts, 0, 20) }, (_, i) => meter(h.puttD[i])) : null, talk: typeof h.talk === 'string' && h.talk ? h.talk.slice(0, 1000) : null, talkDone: !!h.talkDone, adj: num(h.adj, -20, 20) ?? 0, shots: Array.isArray(h.shots) ? h.shots.slice(0, 40).map(shot) : [] };
     });
     return { ...r, v: num(r.v, 1, 999) ?? 1, date: /^\d{4}-\d\d-\d\d$/.test(r.date) ? r.date : '2000-01-01', course: str(r.course) || 'コース', courseId: str(r.courseId), tee: str(r.tee), hand: r.hand === '右' ? '右' : '左', updatedAt: num(r.updatedAt, 0, 9e15) ?? 0, startedAt: num(r.startedAt, 0, 9e15) ?? 0, endedAt: num(r.endedAt, 0, 9e15), holes };
   }
@@ -42,7 +43,7 @@ const Store = (() => {
     unTrash: id => { const t = get('trash.' + id), r = normalize(t && t.r); if (!r) return false; if (!S.round(id) && !set('round.' + id, { ...r, endedAt: r.endedAt ?? Date.now() })) return false; del('trash.' + id); return true; },
     emptyTrash: (days = 0) => { for (const k of keys('trash.')) if (!days || Date.now() - (get(k)?.at || 0) > days * 864e5) del(k); },
     dropRound: id => { del('round.' + id); del('ui.' + id); if (get('current') === id) del('current'); },
-    settings: () => ({ hand: '左', clubs: ['1W','5W','5U','6U','6I','7I','8I','9I','PW','UW','54°','58°'], lastBackup: 0, ...(get('settings') || {}), carry: { ...CARRY, ...((get('settings') || {}).carry || {}) } }),
+    settings: () => ({ hand: '左', clubs: ['1W','5W','5U','6U','6I','7I','8I','9I','PW','UW','54°','58°'], lastBackup: 0, puttDist: true, ...(get('settings') || {}), carry: { ...CARRY, ...((get('settings') || {}).carry || {}) } }),
     saveSettings: s => set('settings', s),
     courses: () => { const own = keys('course.').map(k => course(get(k))).filter(Boolean); return [...BUILTIN_COURSES.map(b => own.find(o => o.id === b.id) || structuredClone(b)), ...own.filter(o => !BUILTIN_COURSES.some(b => b.id === o.id))]; },
     saveCourse: c => { c.updatedAt = Date.now(); return set('course.' + c.id, c); },
@@ -65,7 +66,7 @@ const Store = (() => {
       const first = !S.rounds().some(r => !r.sample);
       for (const r of b.rounds) { const now = S.round(r.id); if (now && now.updatedAt >= r.updatedAt) { same++; continue; } if (set('round.' + r.id, r)) { now ? updated++ : added++; if (now) del('ui.' + r.id); } else failed++; }
       for (const c of b.courses) { const now = course(get('course.' + c.id)); if (!now || now.updatedAt < c.updatedAt) set('course.' + c.id, c); }
-      if (first && b.settings) { const s = S.settings(); if (b.settings.hand === '右' || b.settings.hand === '左') s.hand = b.settings.hand; if (Array.isArray(b.settings.clubs)) { const c = b.settings.clubs.map(str).filter(Boolean).slice(0, 15); if (c.length) s.clubs = c; } if (b.settings.carry && typeof b.settings.carry === 'object') for (const [k, v] of Object.entries(b.settings.carry).slice(0, 40)) if (str(k)) s.carry[k] = num(v, 1, 400); S.saveSettings(s); }
+      if (first && b.settings) { const s = S.settings(); if (typeof b.settings.puttDist === 'boolean') s.puttDist = b.settings.puttDist; if (b.settings.hand === '右' || b.settings.hand === '左') s.hand = b.settings.hand; if (Array.isArray(b.settings.clubs)) { const c = b.settings.clubs.map(str).filter(Boolean).slice(0, 15); if (c.length) s.clubs = c; } if (b.settings.carry && typeof b.settings.carry === 'object') for (const [k, v] of Object.entries(b.settings.carry).slice(0, 40)) if (str(k)) s.carry[k] = num(v, 1, 400); S.saveSettings(s); }
       if (!get('current') || !S.round(get('current'))) { const live = S.rounds().filter(r => !r.endedAt && !r.sample).at(-1); if (live) set('current', live.id); }
       return { added, updated, same, failed };
     }

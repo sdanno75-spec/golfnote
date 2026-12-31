@@ -9,7 +9,7 @@ const Voice = (() => {
   function prompt(say, { par, yd, hand, clubs, all, had = [] }) {
     const L = hand === '左';
     return ['次の【話した文章】を、下の形のJSONに直してください。音声入力なので、聞きまちがいや変換まちがいが混ざっています。ゴルフの言葉として自然な意味に読みかえてください（例：「題名版アイアン」のような変換は、番手の聞きまちがいを疑う）。はっきりしないときは null にし、notes に短く書いてください。', '',
-      '{"shots":[{"club":文字かnull,"d":数字かnull,"lie":文字かnull,"res":文字かnull,"al":"左"か"右"かnull,"ob":trueかfalse}],"putts":数字かnull,"puttLog":[文字かnull],"score":数字かnull,"notes":[文字]}', '',
+      '{"shots":[{"club":文字かnull,"d":数字かnull,"lie":文字かnull,"res":文字かnull,"al":"左"か"右"かnull,"ob":trueかfalse}],"putts":数字かnull,"puttD":[数字かnull],"puttLog":[文字かnull],"score":数字かnull,"notes":[文字]}', '',
       '【決まり】',
       '- shots は打った順。パットは入れない。1打も抜かさず、話していない打を足さない。',
       '- club は次のどれか：' + all.join('、') + '。この人が使うのは ' + clubs.join('、') + '。ドライバー＝1W、スプーン＝3W、クリーク＝5W、ユーティリティ＝U、ピッチング＝PW、アプローチウェッジ＝UW、サンド＝SW。「58度」＝58°。「さっきと同じクラブ」は前の打のclub。',
@@ -19,6 +19,7 @@ const Voice = (() => {
       '- この人は' + hand + '打ち。曲がる向きだけ話したときは、' + (L ? '左へ曲がる＝スライス、右へ曲がる＝フック、左へまっすぐ＝押し出し、右へまっすぐ＝引っかけ' : '右へ曲がる＝スライス、左へ曲がる＝フック、右へまっすぐ＝押し出し、左へまっすぐ＝引っかけ') + '。',
       '- al は、構え（アライメント）が左・右にずれていたと話したときだけ。ob は、その打がOBか池に入ったときだけ true。',
       '- putts はパット数。OKの1打も数える。直接入ったら 0。パットの話がなければ null。',
+      '- puttD は putts と同じ長さ。それぞれのパットを打つ前の、カップまでの距離（メートル。0.5きざみ）。「7メートルから」は7、「50センチ残った」は次のパットが0.5、「1メートルに寄せた」も次のパットが1。歩数で話したら、1歩を1メートルとする。話していない所は null。',
       '- puttLog は putts と同じ長さ。最後以外は次のどれか：' + PUTT.join('、') + '。最後は カップイン か OK。話していない所は null。強すぎた・弱すぎた・ショート・オーバーは、距離感ミス。曲がる向きが逆だったら読み間違い、思ったより曲がったら読みが甘い。',
       '- score は、このホールのスコアを話したときだけ。パー' + par + 'なので、パー＝' + par + '、ボギー＝' + (par + 1) + '、ダボ＝' + (par + 2) + '。話していなければ null。',
       '- notes は、聞き取れなかった所や迷った所だけを、30字以内の日本語で3つまで。なければ []。', '',
@@ -40,18 +41,20 @@ const Voice = (() => {
       else if (p.res === '出なかった' && !p.ob) { s.lie ??= p.lie; s.d ??= p.d; }
     });
     const putts = int(j.putts, 0, 12), log = Array.isArray(j.puttLog) ? j.puttLog : [];
-    return { shots, putts, puttLog: putts == null ? null : fit(log, putts), score: int(j.score, 1, 30), notes: (Array.isArray(j.notes) ? j.notes : []).filter(n => typeof n === 'string' && n.trim()).slice(0, 3).map(n => n.trim().slice(0, 60)) };
+    return { shots, putts, puttD: putts == null ? null : fitD(j.puttD, putts), puttLog: putts == null ? null : fit(log, putts), score: int(j.score, 1, 30), notes: (Array.isArray(j.notes) ? j.notes : []).filter(n => typeof n === 'string' && n.trim()).slice(0, 3).map(n => n.trim().slice(0, 60)) };
   }
   // パットの振り返りを、パット数の長さにそろえる（最後はカップインか OK だけ）
   const fit = (log, n) => Array.from({ length: n }, (_, i) => one(i === n - 1 ? END : PUTT, i === n - 1 ? (log.length <= n ? log[i] : log.at(-1)) : log[i]));
+  const meter = v => { const n = typeof v === 'string' && /^\d+(\.\d+)?$/.test(v.trim()) ? +v : v; return typeof n === 'number' && n > 0 && n <= 60 ? Math.max(.5, Math.round(n * 2) / 2) : null; };
+  const fitD = (D, n) => Array.from({ length: n }, (_, i) => meter(Array.isArray(D) ? D[i] : null));
   // 元のホールに当てはめた、新しいホールを返す（元は変えない）。redo＝最初から入れ直す
   function merge(h, d, redo) {
     const old = redo ? [] : h.shots, shots = [...old, ...d.shots.map(s => ({ ...s }))];
     // 前進4打は、OBの1打のほかにもう1打足す
     const fwd = d.shots.filter((s, i) => s.lie === '特設ティー' && (i ? d.shots[i - 1] : old.at(-1))?.ob).length;
     const keep = d.putts == null && !redo;
-    return { ...h, shots, putts: keep ? h.putts : d.putts, puttLog: keep ? h.puttLog ?? null : d.puttLog, adj: (redo ? 0 : h.adj || 0) + fwd };
+    return { ...h, shots, putts: keep ? h.putts : d.putts, puttLog: keep ? h.puttLog ?? null : d.puttLog, puttD: keep ? h.puttD ?? null : d.puttD ?? null, adj: (redo ? 0 : h.adj || 0) + fwd };
   }
-  return { LIES, RES, PUTT, END, RULE, prompt, parse, fit, merge };
+  return { LIES, RES, PUTT, END, RULE, prompt, parse, fit, fitD, meter, merge };
 })();
 if (typeof module !== 'undefined') module.exports = Voice;

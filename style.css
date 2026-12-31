@@ -186,6 +186,6 @@ a.btn{border-radius:16px;font-weight:700;display:flex;align-items:center;justify
 .tk textarea{font-size:18px;margin-bottom:8px}.tk .seg{margin-bottom:8px}.tk .seg button{font-size:15px}.tk>label{margin-top:0}
 .ck{display:flex;align-items:center;gap:14px;margin:0 4px 10px}.ck>.n{font-size:58px;height:48px}.ck small{display:block;font-size:13px;font-weight:600;color:var(--sub)}
 .tc{background:#fff;border-radius:16px;padding:8px 12px 12px;margin-bottom:9px;display:grid;grid-template-columns:1fr 1fr;gap:7px}.tc>div{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;min-height:44px}.tc>div button{background:none;color:var(--flag);font-size:14px;min-height:44px;padding:0 8px}
-.tc select,.tc input[type=number]{width:100%;height:46px;font:700 16px/1.2 inherit;font-family:inherit;font-size:16px;font-weight:700;border:2px solid #cfc1a9;border-radius:12px;padding:0 10px;background:#fff;color:var(--ink);appearance:none;-webkit-appearance:none}.tc .mis{background:var(--sand);border-color:var(--sand)}
-.dy{position:relative}.dy::after{content:"y";position:absolute;right:13px;top:11px;font-weight:700;color:var(--sub)}
+.tc select,.tc input[type=number]{width:100%;height:46px;font:700 16px/1.2 inherit;font-family:inherit;font-size:16px;font-weight:700;border:2px solid #cfc1a9;border-radius:12px;padding:0 10px;background:#fff;color:var(--ink);appearance:none;-webkit-appearance:none}.tc select[data-f=putts]{grid-column:1/-1}.tc .mis.mis{background:var(--sand);border-color:var(--sand)}
+.dy{position:relative}.dy.m::after{content:"m"}.dy::after{content:"y";position:absolute;right:13px;top:11px;font-weight:700;color:var(--sub)}
 .ft .sv{background:var(--turf);color:#fff;font-size:17px}
