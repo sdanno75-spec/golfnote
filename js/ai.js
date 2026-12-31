@@ -4,8 +4,10 @@
 const Ai = (() => {
   // 使うモデル。上から順に試し、使えないときや混んでいるときは次へ進む。どれも無料枠があるもの
   const MODELS = ['gemini-flash-latest', 'gemini-helium', 'gemini-3.5-flash-lite'];
+  // 話した文章を記録の形に直すとき用。速いものから試す。[モデル, 考える深さ]
+  const QUICK = [['gemini-3.5-flash-lite', 'minimal'], ['gemini-helium', 'minimal'], ['gemini-flash-latest', 'low']];
   const URL = 'https://generativelanguage.googleapis.com/v1beta/models/';
-  const WAIT = 90; // 1つのモデルの返事を待つ秒数
+  const WAIT = 60; // 1つのモデルの返事を待つ秒数
   const RULE = 'スマートフォンの小さい画面で読みます。全体で900字くらいまでにし、大事なことから書いてください。見出しと短い箇条書きを使い、表・絵文字・数式の記号は使わないでください。前置きとあいさつはいりません。';
   const MSG = {
     off: 'インターネットにつながりませんでした。電波のよい所で、もう一度押してください。',
@@ -29,7 +31,7 @@ const Ai = (() => {
         if (r.status === 401 || r.status === 403 || /API_KEY|API key/.test(why)) throw fail('key');
         if (r.status === 429) throw fail('limit');
         if (r.status >= 500) throw fail('busy');
-        throw Object.assign(fail('other', '（番号 ' + r.status + '）'), { gone: r.status === 404 });
+        throw fail('other', '（番号 ' + r.status + '）');
       }
       const a = j?.candidates?.[0], text = (a?.content?.parts || []).filter(p => !p.thought && typeof p.text === 'string').map(p => p.text).join('').trim();
       if (!text) throw fail('none');
@@ -37,13 +39,14 @@ const Ai = (() => {
     } finally { clearTimeout(t); }
   }
   // talk … [{ who:'me'|'ai', text }]。最後は必ず me
-  // opt.rule … 役目の文（決まった形＝JSONで返してもらうとき）、opt.wait … 待つ秒数
+  // opt.rule … 役目の文（決まった形＝JSONで返してもらうとき）。速いモデルを使う、opt.wait … 1つのモデルを待つ秒数
+  // 考える深さを指定しないと、標準の「深く考える」になり、返事がとても遅くなる
   async function send(key, talk, f = (...a) => fetch(...a), opt = {}) {
-    const body = JSON.stringify({ systemInstruction: { parts: [{ text: opt.rule || RULE }] }, ...(opt.rule ? { generationConfig: { responseMimeType: 'application/json', temperature: 0 } } : {}), contents: talk.map(t => ({ role: t.who === 'ai' ? 'model' : 'user', parts: [{ text: t.text }] })) });
+    const bodyOf = level => JSON.stringify({ systemInstruction: { parts: [{ text: opt.rule || RULE }] }, generationConfig: { thinkingConfig: { thinkingLevel: level }, ...(opt.rule ? { responseMimeType: 'application/json', temperature: 0 } : {}) }, contents: talk.map(t => ({ role: t.who === 'ai' ? 'model' : 'user', parts: [{ text: t.text }] })) });
     let first;
-    for (const m of MODELS) {
-      try { return await once(m, key, body, f, opt.wait || WAIT); }
-      catch (e) { first ??= e; if (!(e.kind === 'limit' || e.kind === 'busy' || e.gone)) throw e; }
+    for (const [m, level] of opt.rule ? QUICK : MODELS.map(m => [m, 'low'])) {
+      try { return await once(m, key, bodyOf(level), f, opt.wait || WAIT); }
+      catch (e) { first ??= e; if (e.kind === 'key' || e.kind === 'off' || !e.kind) throw e; /* 鍵と電波のほかは、次のモデルで試す */ }
     }
     throw first;
   }

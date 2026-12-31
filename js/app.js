@@ -1,5 +1,5 @@
 // 画面と入力の担当
-const APP_VERSION = '1.13.0'; // アプリの名前を変えるときは index.html と manifest.json も直す
+const APP_VERSION = '1.13.1'; // アプリの名前を変えるときは index.html と manifest.json も直す
 const APP_NAME = 'The 19th';
 {
 const MASTER = ['1W','3W','4W','5W','7W','9W','2U','3U','4U','5U','6U','4I','5I','6I','7I','8I','9I','PW','UW','SW','48°','50°','52°','54°','56°','58°','60°'];
@@ -85,7 +85,7 @@ const waiting = h => !!h.talk && !h.talkDone;
 const voiceCtx = h => ({ par: h.par, yd: firstD(h), hand: R.hand, clubs: set.clubs, all: MASTER, had: voice.redo ? [] : h.shots });
 async function runVoice() {
   const h = hole(), v = voice, no = ++voiceNo, ctx = voiceCtx(h); v.busy = true; v.err = null;
-  let d, err; try { d = Voice.parse((await Ai.send(Store.get('aikey'), [{ who: 'me', text: Voice.prompt(h.talk, ctx) }], undefined, { rule: Voice.RULE, wait: 45 })).text, ctx); if (!d.shots.length && d.putts == null) throw Error('空'); } catch (e) { err = e; }
+  let d, err; try { d = Voice.parse((await Ai.send(Store.get('aikey'), [{ who: 'me', text: Voice.prompt(h.talk, ctx) }], undefined, { rule: Voice.RULE, wait: 20 })).text, ctx); if (!d.shots.length && d.putts == null) throw Error('空'); } catch (e) { err = e; }
   if (voice !== v || no !== voiceNo) return;   // やめたあとの返事は使わない
   v.busy = false; if (err) v.err = err.kind ? err : { kind: 'form', message: '記録の形にできませんでした。クラブと当たりを、打った順に話してみてください。' }; else v.d = d;
   if (scr === 'talk') draw();
