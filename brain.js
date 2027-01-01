@@ -7,12 +7,14 @@
    ============================================================ */
 var GolfBrain = (function () {
   'use strict';
-  var VERSION = '2.4.0';
+  var VERSION = '2.5.0';
 
   /* ---------- 判定の基準値（ここだけ直せば、考え方を調整できます） ---------- */
   var K = {
     // 目指すスコア。この人なら平均あと何打か、を基準に1打ごとの損得を計算する（75〜95くらいで使う）
     target: 85,
+    // 「80台を出す」の相談で目指すスコア（1回でも出したいスコアの上限）
+    line: 89,
     // 1ラウンドあたりの損がこれより小さいものは、課題にしない
     minPer: 0.2,
     // 打数がこれより少ない項目には「まだ参考程度」と付ける
@@ -468,6 +470,29 @@ var GolfBrain = (function () {
       putt: ['- ' + (fa ? fa + 'm以上は' : '長いパットは') + '入れにいかず、カップの周り1mに止める。', done ? '- 3パットは、' + done + 'ホールのうち' + three.length + 'ホール。' + (fa ? '1回目の平均は' + fa + 'mでした。' : '') : '', '- 曲がるときは、思ったより多めに見る。' + S('low')] };
     var plan = join([few, '## ティーショット'].concat(pl.tee, ['## グリーンをねらう打'], pl.green, ['## ミスしたあと'], pl.miss, ['## 80y以内'], pl.near, ['## パット'], pl.putt, c.bad.length ? ['## 次のラウンドで1つだけ守るなら', '- ' + c.bad[0].tip] : []));
 
+    // 80台を出す：あと何打か、どこで縮めるか、ラウンドで決めておくこと
+    var goal = (function () {
+      var H = c.holes.filter(function (x) { return x.h.putts != null && (x.h.shots || []).length; }), n = H.length; if (n < 9) return join(['## まだ計算できません', '- 9ホール分の記録がたまると、あと何打縮めればよいかを計算します。', '- パー72なら、全部ボギーで90。パーを1つ取れば80台です。']);
+      var tot = function (f) { return H.reduce(function (t, x) { return t + f(x.h); }, 0) / n * 18; }, score = function (h) { return h.shots.length + pens(h) + h.putts; }, f1 = function (v) { return (Math.round(v * 10) / 10).toFixed(1); };
+      var par = Math.round(tot(function (h) { return h.par; })), avg = tot(score), need = avg - K.line, bogey = par + 18, k = bogey - K.line;
+      // 3つは別々の打なので、足しても二重にならない
+      var cut = [
+        ['OB・池などのペナルティ', tot(pens), '打つ前に、行ってはいけない所を1つ決める。' + S('ino7')],
+        ['3パット以上で増えた分', tot(function (h) { return Math.max(0, h.putts - 2); }), fa ? fa + 'm以上は入れにいかず、カップの周り1mに止める。' : '長いパットは入れにいかず、カップの周り1mに止める。'],
+        ['80y以内で、2打以上かかった分', tot(function (h) { return Math.max(0, h.shots.filter(function (s) { return s.d != null && s.d <= 80 && s.lie !== 'ティー'; }).length - 1); }), 'ピンではなく、まずグリーンに乗せる。' + S('ino8')]
+      ].filter(function (x) { return x[1] >= 0.5; }).sort(function (a, b) { return b[1] - a[1]; });
+      var half = cut.reduce(function (t, x) { return t + x[1]; }, 0) / 2, over = function (lo, hi) { return tot(function (h) { var v = score(h) - h.par; return v >= lo && v <= hi ? 1 : 0; }); }, stop = tot(function (h) { return Math.max(0, score(h) - h.par - 2); });
+      var three = Math.max(1, Math.round(line(K.three.hc, K.three.rate, K.line - 75) * 18));
+      return join([few, '## あと何打か', '- 平均は' + f1(avg) + '打（18ホールあたり）。' + (need > 0 ? K.line + '打まで、あと' + f1(need) + '打。' : 'もう80台のペースです。次は平均' + K.target + '打をねらいましょう。'),
+        '- パー' + par + 'なら、全部ボギーで' + bogey + '打。' + (k > 0 ? 'パーを' + k + 'つ取れば80台です。' : 'それだけで80台です。') + 'バーディーはいりません。',
+        '## どこで縮めるか（1ラウンドあたり）'].concat(cut.length ? cut.map(function (x, i) { return (i + 1) + '. **' + x[0] + '**：' + f1(x[1]) + '打。' + x[2]; }) : ['- 目立って多いむだは、見つかっていません。'],
+        cut.length ? ['- 全部なくさなくてよい。**半分に減らすだけで、平均' + f1(avg - half) + '打**の計算です。' + (need > 0 && half < need ? '残りの' + f1(need - half) + '打は、ショットの練習で縮めます。' : '')] : [],
+        ['## 今のホールの内訳（1ラウンドあたり）', '- パー以下' + f1(over(-9, 0)) + '、ボギー' + f1(over(1, 1)) + '、ダブルボギー' + f1(over(2, 2)) + '、それより多いホール' + f1(over(3, 99)) + '。', stop >= 0.5 ? '- 大たたきをダブルボギーで止めるだけで、' + f1(stop) + '打縮みます（上の分と重なります）。' : '', fwL ? fwL + '曲げないほうを先に。' + S('way') : '',
+        '## ラウンド前に決めること', '- **ボギーでよい**：パー4は3打、パー5は4打、パー3は2打で乗せて、2パット。', '- **ミスしたら取り返さない**：次は、いちばん自信のある番手で打てる所へ。' + S('cold'), '- **届くか迷ったら**：バンカーをさけて、近くまで運ぶ。' + S('close'),
+        '## ラウンド中の合格ライン', '- OB・池は1回まで、3パットは' + three + '回まで、大たたき（パー+3以上）は1回まで。このアプリで決めた目安です。', '- スコアを数えるより、この3つを守れているかを見る。'],
+        c.bad.length ? ['## 先に練習すること', '- ' + c.bad.slice(0, 2).map(function (t) { return '「' + t.title + '」'; }).join('、次に') + '。やり方は、相談の「練習メニュー」で見られます。'] : []));
+    })();
+
     // 自由に聞く：言葉で項目を選ぶ。w＝きっかけの言葉、t＝答え
     var T = [], add = function (w, h, l) { var t = join(l); if (t) T.push({ w: w, t: '## ' + h + '\n' + t }); };
     var of = function (type) { return c.th.filter(function (t) { return t.type === type; }).sort(function (a, b) { return b.loss - a.loss; })[0]; }, brief = function (t) { if (!t) return []; var d = drill(t); return ['- **記録**：' + t.sub + '。' + t.text + am(t), '- **練習**：' + D(d), '- **目安**：' + d.g]; };
@@ -492,6 +517,7 @@ var GolfBrain = (function () {
     add(['ミスの後', 'ミスのあと', 'ミスした', '連続', 'メンタル', '気持ち', 'あせ', '焦', '切りかえ', '切り替え'], 'ミスしたあと', pl.miss);
     add(['ob', '池', 'ペナルティ'], 'OB・池', (function () { var l = c.all.filter(function (x) { return x.s.ob; }), k = topKey(l, function (x) { return x.s.club; }); return l.length ? ['- ' + c.nR + 'ラウンドで' + l.length + '回。' + (k ? 'いちばん多いのは' + k.k + '（' + k.n + '回）。' : ''), '- OBのある側と反対の端をねらい、届いても困らない番手を選ぶ。'] : ['- OB・池の記録はありません。']; })());
     add(['家', '自宅', '室内', '部屋'], '家でできる練習', ['- **パットの向き**：1mを、頭を残したまま20球。音を聞くまで動かない。' + S('ken2'), '- **距離感**：丸めた紙を、ごみ箱に投げる。強さを合わせる感覚がつく。' + S('ino6'), '- **素振り**：両足をそろえて、7割の力で20回。', '- **構え**：床の線に合わせて立ち、向きを10回作り直す。', c.bad.length ? '- いまの課題は「' + c.bad[0].title + '」。素振りのときに思い出してください。' : '']);
+    T.push({ w: ['80台', '90切り', '90を切', '100切り', '100を切', '目標スコア'], t: goal });
     add(['スコア', '縮め', '何から', '優先', '課題'], 'スコアを縮めるには', c.bad.length ? c.bad.map(function (t, i) { return (i + 1) + '. **' + t.title + '**：' + t.sub + '。'; }).concat(['- 1番目から手をつけるのが、いちばん効く見こみです。']) : ['- 目立って打数を失っている所は、まだ見つかっていません。']);
     var gl = c.gain ? c.gain.rows.slice().sort(function (a, b) { return a.v - b.v; }) : [], sg = function (v) { return (v > 0 ? '+' : v < 0 ? '−' : '±') + Math.abs(v).toFixed(1); };
     add(['損得', '目標', String(K.target), 'どこで', 'どこから'], K.target + 'で回る人と比べた損得（推定）', c.gain ? ['- 1ラウンドあたり、合計' + sg(c.gain.total) + '打。'].concat(gl.map(function (r) { return '- ' + r.k + '：' + sg(r.v) + '打'; }), gl[0].v < 0 ? ['- 差がいちばん大きいのは「' + gl[0].k + '」です。'] : []) : ['- 残り距離とライの記録が増えると、答えられるようになります。']);
@@ -501,9 +527,9 @@ var GolfBrain = (function () {
       add(a, k + 'の記録', ['- ' + l.length + '打のうち、グッドは' + Q(good(l), l.length) + '。' + (ms ? '多いミスは' + ms.k + '（' + ms.n + '打）。' : ''), w ? '- **まず確かめる**：' + w.c[0][1] : '', w ? '- **練習**：' + D(w) : '', l.length < K.fewShots ? '- 数が少ないので、参考程度です。' : '']); });
     var mg = group(c.all.filter(function (x) { return x.s.res && WHY[x.s.res]; }), function (x) { return x.s.res; });
     Object.keys(WHY).forEach(function (k) { if (k === 'その他ミス') return; var l = mg[k] || [], q = topKey(l, function (x) { return x.s.club; }), w = WHY[k]; add([k.toLowerCase()].concat(k === '出なかった' ? ['出ない'] : k === 'ダフリ' ? ['ダフる', 'ダフっ'] : []), k, [l.length ? '- ' + c.nR + 'ラウンドで' + l.length + '回。' + (q ? 'いちばん多いのは' + q.k + '（' + q.n + '回）。' : '') : '- このミスの記録はありません。'].concat(w.c.map(function (x, i) { return (i + 1) + '. **考えられる原因**：' + x[0] + '。**確かめ方**：' + x[1]; }), ['- **練習**：' + D(w), '- **目安**：' + w.g])); });
-    var used = [menu, cause, plan].concat(T.map(function (t) { return t.t; })).join(''), src = {};
+    var used = [menu, cause, plan, goal].concat(T.map(function (t) { return t.t; })).join(''), src = {};
     Object.keys(SRC).forEach(function (k) { if (used.indexOf(S(k)) >= 0) src[k] = { t: SRC[k].t, p: SRC[k].p, u: SRC[k].u }; });
-    return { menu: menu, cause: cause, plan: plan, topics: T, src: src };
+    return { menu: menu, cause: cause, plan: plan, goal: goal, topics: T, src: src };
   }
 
   function analyze(input) {

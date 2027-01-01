@@ -2,6 +2,7 @@
 const Consult = (() => {
   // 選べる相談。ここを直せば、AI への頼み方が変わる
   const ASK = {
+    '80台を出す': '18ホールで80台（89打以下）を出すのが目標です。平均からあと何打縮めればよいか、どこで何打ずつ縮めるのが現実的か（データの数字を根拠に）、ラウンド前に決めておくこと、ラウンド中に考えることと考えなくてよいことを、順番に教えてください。全部ボギーなら90打という考え方を土台にしてください。',
     '練習メニュー': 'いちばんスコアが縮まる練習を、優先順位をつけて3つまで教えてください。それぞれ、なぜ先にやるのか（データの数字を根拠に）、やり方、回数や時間、できたと言える目安を書いてください。',
     '苦手の原因': '苦手なクラブとミスについて、考えられる原因を可能性の高い順に教えてください。それぞれ、自分で確かめる方法と、直し方を1つずつ書いてください。',
     '攻め方': '次のラウンドで、スコアを崩さないための攻め方を教えてください。基本はパーオン狙い、1回ミスしたらボギーオン狙いに切りかえます。ティーショット、グリーンを狙う打、80ヤード以内、パットに分けて、決めごとの形で書いてください。',
@@ -27,14 +28,15 @@ const Consult = (() => {
     if (pd.length) add('距離ごとのパット（メートル）', pd.map(x => x.k + '：入った ' + pc(x.a, x.b) + (x.rest ? '、外れた後に残った距離の平均 ' + x.rest + 'm' : '') + (x.f ? '、1回目だった' + x.f + 'ホールのうち3パット以上 ' + x.t : '')));
     if (brain?.gain) add(brain.gain.target + 'で回る人と比べた、1ラウンドあたりの損得（アプリの推定。マイナスが損）', [...brain.gain.rows.map(x => x.k + ' ' + (x.v > 0 ? '+' : '') + x.v), '合計 ' + brain.gain.total]);
     if (brain) add('アプリの自動分析（参考）', [brain.issue && '次の課題：' + brain.issue.title + '。' + brain.issue.sub, ...brain.practice.map((p, i) => '優先順位' + (i + 1) + '：' + p.title + '。' + p.sub + '。' + p.text)].filter(Boolean));
+    if (kind === '80台を出す' && brain?.advice?.goal) L.push('', '## アプリの計算（参考。このまま写さず、考える材料にしてください）', plain(brain.advice.goal).replace(/^## /gm, '### '));
     if (rounds.length === 1) add('全ホールの記録（残り距離・ライ・クラブ・当たり）', rounds[0].holes.map((h, i) => h.shots.length ? (i + 1) + '番 パー' + h.par + '、スコア ' + (Stats.score(h) ?? '途中') + '、パット ' + (h.putts ?? '−') + ([...Stats.putts(h), ...Stats.puttD(h)].some(p => p) ? '（' + Stats.putts(h).map((p, i) => (i + 1) + '回目 ' + (Stats.puttD(h)[i] ? Stats.puttD(h)[i] + 'm ' : '') + (p || '未入力')).join('、') + '）' : '') + '：' + h.shots.map(s => [s.d != null ? s.d + 'y' : '', s.lie, s.club, s.res, s.al && '構えが' + s.al + '向き', s.ob && 'OB・池'].filter(Boolean).join(' ')).join(' → ') : '').filter(Boolean));
     add('記録の決まり', ['グッドショットかどうかは、本人の感覚', (pd.length ? 'パットの距離は、打つ前のカップまでの目測（メートル）。入った割合に、OKにした打は入れていない。' : 'パットの距離は記録していない。') + '風、傾斜の向き、スイングの映像も記録していない', 'パットの「読み間違い」は曲がる向きを逆に読んだこと、「読みが甘い」は曲がり幅の見積もりが足りなかったこと、「OK」は最後の1打を入れたことにしたもの', '「出なかった」は、バンカーから出なかった打', '構えの向き（アライメント）は、目標に対して体が向いていた側']);
     return L.join('\n');
   }
   // 内蔵AI：頭脳が作った答えから、聞かれたことに合うものを選ぶ。通信はしない
-  const PLAN = { '練習メニュー': 'menu', '苦手の原因': 'cause', '攻め方': 'plan' };
+  const PLAN = { '80台を出す': 'goal', '練習メニュー': 'menu', '苦手の原因': 'cause', '攻め方': 'plan' };
   function local(advice, kind, free) {
-    if (PLAN[kind]) return advice[PLAN[kind]];
+    if (PLAN[kind]) return advice[PLAN[kind]] || '## この相談には、新しい頭脳がいります\n- 設定の「新しい頭脳があるか確認」を押して、更新してください。';
     const q = String(free || '').normalize('NFKC').toLowerCase(), hit = [];
     // 当てはまった言葉が長い項目から3つまで。「7番」と「17番」のような取りちがえを避けるため、数字の続きは見ない
     for (const t of advice.topics) { const n = Math.max(0, ...t.w.map(w => { const k = w.normalize('NFKC').toLowerCase(); for (let i = q.indexOf(k); i >= 0; i = q.indexOf(k, i + 1)) if (!(/^\d/.test(k) && /\d/.test(q[i - 1] || '')) && !(/\d$/.test(k) && /\d/.test(q[i + k.length] || ''))) return k.length; return 0; })); if (n) hit.push([n, t.t]); }
