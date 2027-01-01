@@ -1,5 +1,5 @@
 // 画面と入力の担当
-const APP_VERSION = '1.20.0'; // アプリの名前を変えるときは index.html と manifest.json も直す
+const APP_VERSION = '1.21.0'; // アプリの名前を変えるときは index.html と manifest.json も直す
 const APP_NAME = 'The 19th';
 {
 const MASTER = ['1W','3W','4W','5W','7W','9W','2U','3U','4U','5U','6U','4I','5I','6I','7I','8I','9I','PW','UW','SW','48°','50°','52°','54°','56°','58°','60°'];
