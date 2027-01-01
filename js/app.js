@@ -1,5 +1,5 @@
 // 画面と入力の担当
-const APP_VERSION = '1.18.0'; // アプリの名前を変えるときは index.html と manifest.json も直す
+const APP_VERSION = '1.19.0'; // アプリの名前を変えるときは index.html と manifest.json も直す
 const APP_NAME = 'The 19th';
 {
 const MASTER = ['1W','3W','4W','5W','7W','9W','2U','3U','4U','5U','6U','4I','5I','6I','7I','8I','9I','PW','UW','SW','48°','50°','52°','54°','56°','58°','60°'];
@@ -48,7 +48,7 @@ function showTip(k) {
 function showSrc(v) {
   const [i, k] = v.split(':'), s = ai.talk[i]?.src?.[k]; if (!s) return;
   const d = document.createElement('div'); d.className = 'pop'; d.dataset.a = 'untip'; d.setAttribute('role', 'dialog');
-  d.innerHTML = `<div><h2>${esc(s.t)}</h2>${s.p.map(x => `<p><b>${esc(x[0])}</b>${ph(x[1])}</p>`).join('')}<button type="button" data-a="untip">閉じる</button></div>`; app.append(d); d.querySelector('button').focus({ preventScroll: true });
+  d.innerHTML = `<div><h2>${esc(s.t)}</h2>${s.p.map(x => `<p><b>${esc(x[0])}</b>${ph(x[1])}</p>`).join('')}${s.u ? `<p><a href="${esc(s.u)}" target="_blank" rel="noopener noreferrer">元の記事を開く</a></p>` : ''}<button type="button" data-a="untip">閉じる</button></div>`; app.append(d); d.querySelector('button').focus({ preventScroll: true });
 }
 const hideTip = () => document.querySelector('.pop')?.remove();
 // 言葉の途中で改行しないよう、切れ目にだけ改行の候補を入れる（CSS の .ph と組で使う）
